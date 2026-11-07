@@ -1,9 +1,12 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CrackScan — Analysis Result</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
     <style>
         :root {
             --bg: #ffffff;
@@ -16,7 +19,13 @@
             --minor: #3b82f6;
             --safe: #60a5fa;
             --text: #1e293b;
-            --dim: #64748b;
+            --dim: #59697e;
+
+            --font-body: 'Exo 2', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            --font-display: 'Rajdhani', 'Segoe UI', system-ui, sans-serif;
+            --font-mono: 'Share Tech Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+            --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+            --dur: 0.18s;
         }
 
         * {
@@ -25,12 +34,45 @@
             box-sizing: border-box;
         }
 
+        ::selection {
+            background: rgba(37, 99, 235, 0.16);
+            color: var(--text);
+        }
+
+        ::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #c6d6ea;
+            border: 2px solid var(--panel);
+            border-radius: 999px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a9c0dd;
+        }
+
         body {
-            font-family: 'Exo 2', sans-serif;
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            font-family: var(--font-body);
+            font-size: 16px;
+            line-height: 1.5;
             background: var(--bg);
             color: var(--text);
-            min-height: 100vh;
             overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+            text-rendering: optimizeLegibility;
+        }
+
+        a:focus-visible,
+        button:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+            border-radius: 4px;
         }
 
         /* ── HEADER ── */
@@ -38,6 +80,7 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 16px;
             padding: 12px 24px;
             border-bottom: 1px solid var(--border);
             background: var(--panel);
@@ -47,9 +90,10 @@
         }
 
         .logo {
-            font-family: 'Rajdhani', sans-serif;
+            font-family: var(--font-display);
             font-size: 1.6em;
             font-weight: 700;
+            line-height: 1;
             letter-spacing: 3px;
             text-transform: uppercase;
             color: var(--accent);
@@ -61,28 +105,30 @@
             }
 
         .header-badge {
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.72em;
-            letter-spacing: 3px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            line-height: 1;
+            letter-spacing: 1.5px;
             color: var(--dim);
             border: 1px solid var(--border);
-            padding: 4px 14px;
+            padding: 6px 12px;
             border-radius: 4px;
         }
 
         .header-time {
-            font-family: 'Share Tech Mono', monospace;
+            font-family: var(--font-mono);
             font-size: 0.85em;
             color: var(--dim);
+            font-variant-numeric: tabular-nums;
         }
 
         /* ── LAYOUT ── */
         .page {
+            flex: 1 1 auto;
             display: grid;
             grid-template-columns: 1fr 320px;
-            grid-template-rows: auto 1fr;
             gap: 0;
-            min-height: calc(100vh - 54px);
+            min-height: 0;
         }
 
         @media (max-width: 900px) {
@@ -126,8 +172,8 @@
             }
 
             .header-badge {
-                font-size: 0.6em;
-                padding: 3px 10px;
+                font-size: 0.7em;
+                padding: 4px 10px;
             }
         }
 
@@ -166,6 +212,7 @@
             align-items: center;
             gap: 20px;
             border-right: 1px solid var(--border);
+            min-width: 0;
         }
 
         .img-title-row {
@@ -178,11 +225,13 @@
         }
 
         .img-title {
-            font-family: 'Rajdhani', sans-serif;
+            font-family: var(--font-display);
             font-size: 2em;
             font-weight: 700;
+            line-height: 1.05;
             letter-spacing: 2px;
             text-transform: uppercase;
+            text-wrap: balance;
         }
 
             .img-title span {
@@ -194,9 +243,9 @@
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            padding: 7px 18px;
+            padding: 7px 16px;
             border-radius: 30px;
-            font-family: 'Share Tech Mono', monospace;
+            font-family: var(--font-mono);
             font-size: 0.8em;
             font-weight: 700;
             letter-spacing: 2px;
@@ -210,8 +259,8 @@
 
         .sev-0 {
             background: rgba(96,165,250,0.1);
-            color: var(--safe);
-            border: 1px solid rgba(96,165,250,0.3);
+            color: var(--accent);
+            border: 1px solid rgba(96,165,250,0.45);
         }
 
             .sev-0 .sev-dot {
@@ -220,8 +269,8 @@
 
         .sev-1 {
             background: rgba(59,130,246,0.1);
-            color: var(--minor);
-            border: 1px solid rgba(59,130,246,0.3);
+            color: var(--accent);
+            border: 1px solid rgba(59,130,246,0.38);
         }
 
             .sev-1 .sev-dot {
@@ -230,7 +279,7 @@
 
         .sev-2 {
             background: rgba(37,99,235,0.1);
-            color: var(--warn);
+            color: var(--accent2);
             border: 1px solid rgba(37,99,235,0.3);
         }
 
@@ -259,10 +308,10 @@
         }
 
         .result-img {
+            display: block;
             width: 100%;
             max-height: 65vh;
             object-fit: contain;
-            display: block;
         }
 
         /* Corner brackets */
@@ -311,8 +360,8 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.68em;
+            font-family: var(--font-mono);
+            font-size: 11px;
             letter-spacing: 2px;
             color: #cbd5e1;
         }
@@ -324,14 +373,15 @@
             display: flex;
             flex-direction: column;
             padding: 28px 20px;
-            gap: 18px;
+            gap: 16px;
             overflow-y: auto;
         }
 
         .panel-label {
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.62em;
-            letter-spacing: 3px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            line-height: 1.4;
+            letter-spacing: 2px;
             color: var(--dim);
             text-transform: uppercase;
             margin-bottom: 2px;
@@ -374,30 +424,47 @@
         }
 
         .sev-card-label {
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.6em;
-            letter-spacing: 3px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            line-height: 1.4;
+            letter-spacing: 2px;
             color: var(--dim);
             text-transform: uppercase;
             margin-bottom: 6px;
         }
 
         .sev-card-value {
-            font-family: 'Rajdhani', sans-serif;
+            font-family: var(--font-display);
             font-size: 2.2em;
             font-weight: 700;
             line-height: 1;
-            margin-bottom: 4px;
+            margin-bottom: 6px;
+        }
+
+        .sev-val-0 {
+            color: var(--accent);
+        }
+
+        .sev-val-1 {
+            color: var(--accent);
+        }
+
+        .sev-val-2 {
+            color: var(--accent2);
+        }
+
+        .sev-val-3 {
+            color: var(--accent2);
         }
 
         .sev-card-sub {
-            font-size: 0.78em;
+            font-size: 0.8em;
             color: var(--dim);
-            line-height: 1.4;
+            line-height: 1.5;
         }
 
         .sev-bar-wrap {
-            margin-top: 12px;
+            margin-top: 14px;
             height: 4px;
             background: rgba(37,99,235,0.1);
             border-radius: 2px;
@@ -432,7 +499,7 @@
         /* Metric grid */
         .metric-grid {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
             gap: 10px;
         }
 
@@ -440,23 +507,26 @@
             background: var(--panel2);
             border: 1px solid var(--border);
             border-radius: 9px;
-            padding: 12px;
+            padding: 12px 14px;
         }
 
         .metric-label {
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.58em;
-            letter-spacing: 2px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            line-height: 1.4;
+            letter-spacing: 1.5px;
             color: var(--dim);
             text-transform: uppercase;
             margin-bottom: 4px;
         }
 
         .metric-value {
-            font-family: 'Rajdhani', sans-serif;
-            font-size: 1.35em;
+            font-family: var(--font-display);
+            font-size: 1.4em;
             font-weight: 700;
+            line-height: 1.1;
             color: var(--text);
+            font-variant-numeric: tabular-nums;
         }
 
         /* Live-style info rows */
@@ -471,9 +541,11 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 12px;
             min-height: 34px;
+            padding: 7px 0;
             border-bottom: 1px solid var(--border);
-            font-size: 0.82em;
+            font-size: 0.84em;
         }
 
             .info-row:last-child {
@@ -536,11 +608,15 @@
             border: 1px solid var(--border);
             border-radius: 10px;
             cursor: pointer;
-            transition: all 0.2s;
+            transition: border-color var(--dur) var(--ease),
+                        color var(--dur) var(--ease),
+                        background-color var(--dur) var(--ease),
+                        box-shadow var(--dur) var(--ease);
             color: var(--text);
-            font-family: 'Exo 2', sans-serif;
+            font-family: var(--font-body);
             font-size: 0.88em;
             font-weight: 600;
+            line-height: 1.2;
             text-decoration: none;
             position: relative;
         }
@@ -554,12 +630,14 @@
                 width: 3px;
                 border-radius: 2px;
                 background: var(--border);
-                transition: background 0.2s;
+                transition: background-color var(--dur) var(--ease);
             }
 
             .ctrl-btn:hover {
                 border-color: var(--accent);
                 color: var(--accent);
+                background: #fff;
+                box-shadow: 0 4px 14px rgba(37, 99, 235, 0.08);
             }
 
                 .ctrl-btn:hover::before {
@@ -569,6 +647,7 @@
             .ctrl-btn.red:hover {
                 border-color: var(--accent2);
                 color: var(--accent2);
+                box-shadow: 0 4px 14px rgba(30, 58, 138, 0.08);
             }
 
                 .ctrl-btn.red:hover::before {
@@ -577,14 +656,16 @@
 
         .btn-icon {
             font-size: 1em;
+            line-height: 1;
         }
 
         .btn-text {
-            line-height: 1.2;
+            line-height: 1.25;
         }
 
         .btn-sub {
-            font-size: 0.7em;
+            display: block;
+            font-size: 11px;
             color: var(--dim);
             font-weight: 400;
         }
@@ -606,11 +687,13 @@
             border: 1px solid var(--border);
             background: var(--panel2);
             cursor: pointer;
-            font-family: 'Exo 2',sans-serif;
+            font-family: var(--font-body);
             font-size: .85em;
             font-weight: 600;
             color: var(--text);
-            transition: all .2s;
+            transition: border-color var(--dur) var(--ease),
+                        color var(--dur) var(--ease),
+                        background-color var(--dur) var(--ease);
         }
 
             .fb-btn:hover {
@@ -626,21 +709,22 @@
             }
 
             .fb-btn:disabled {
-                opacity: .4;
+                opacity: .45;
                 cursor: default;
                 pointer-events: none;
             }
 
         .fb-icon {
             font-size: 1.1em;
+            line-height: 1;
         }
 
         .fb-msg {
-            font-family: 'Share Tech Mono',monospace;
-            font-size: .7em;
-            color: var(--safe);
+            font-family: var(--font-mono);
+            font-size: .72em;
+            color: var(--accent);
             text-align: center;
-            padding: 4px 0;
+            padding: 2px 0;
             min-height: 22px;
         }
 
@@ -694,11 +778,7 @@
             <div class="panel-label">Severity</div>
             <div class="severity-card sev-card-{{ level }}">
                 <div class="sev-card-label">Status</div>
-                <div class="sev-card-value" style="color:
-                {% if level == 0 %}var(--safe)
-                {% elif level == 1 %}var(--minor)
-                {% elif level == 2 %}var(--warn)
-                {% else %}var(--accent2){% endif %}">
+                <div class="sev-card-value sev-val-{{ level }}">
                     {% if level == 0 %}SAFE
                     {% elif level == 1 %}MINOR
                     {% elif level == 2 %}MEDIUM

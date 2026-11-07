@@ -719,8 +719,13 @@ def _reject_mortar_joints(candidates, prof):
         return candidates            # 1-2 strokes: a crack, not a grid
     return [c for c, is_joint in zip(candidates, jointish) if not is_joint]
 
-def _draw_wall_tag(img, prof, prefix='WALL'):
-    """Small corner tag naming the masonry the scan is standing in front of."""
+def _draw_wall_tag(img, prof, where='bottom'):
+    """Small caption naming the masonry the scan is standing in front of.
+
+    The live overlays keep it bottom-left (the live banner owns the top and the
+    model tag the bottom-right); the upload result puts it top-centre, because
+    the result page draws its own caption strip along the bottom of the picture.
+    """
     if img is None or img.size == 0:
         return
     pitch = prof.get('pitch') or 0.0
@@ -728,9 +733,23 @@ def _draw_wall_tag(img, prof, prefix='WALL'):
     if pitch:
         label += f'  (joint pitch {int(pitch)}px)'
     h, w = img.shape[:2]
-    (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.42, 1)
-    cv2.rectangle(img, (0, h - th - 12), (tw + 10, h), (0, 0, 0), -1)
-    cv2.putText(img, label, (5, h - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.42,
+    (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.38, 1)
+    pad = 10
+    box_w = min(w, tw + pad * 2)
+    x0 = max(0, (w - box_w) // 2)
+
+    if where == 'top':
+        y0, y1 = 0, th + 12
+        text_y = y0 + th + 7
+    else:
+        y0, y1 = h - th - 12, h
+        text_y = h - 5
+
+    # Translucent bar so the caption never hides the wall (or the crack) behind it.
+    shade = img.copy()
+    cv2.rectangle(shade, (x0, y0), (x0 + box_w, y1), (0, 0, 0), -1)
+    cv2.addWeighted(shade, 0.62, img, 0.38, 0, img)
+    cv2.putText(img, label, (x0 + pad, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.38,
                 (90, 220, 255), 1, cv2.LINE_AA)
 
 
@@ -1602,7 +1621,7 @@ def analyze_frame(frame, tiled=True):
     sev_color = SEVERITY_COLORS.get(level, (255, 0, 200))
     _draw_results(overlay, res, sev_color)
     if masonry.get('detected'):
-        _draw_wall_tag(overlay, masonry)
+        _draw_wall_tag(overlay, masonry, where='top')
 
 # ── LOCATION ────────────────────────────────────────────────────
     # Location is NOT computed here any more. Detection returns geometry only; the crack's

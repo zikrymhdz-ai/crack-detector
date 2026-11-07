@@ -8,10 +8,10 @@
   --card: #ffffff;
   --ink: #10243a;
   --ink-2: #33475e;
-  --muted: #6a7f95;
+  --muted: #5a6f86;
   --line: #dbe6f3;
-  --accent: #1e6fff;
-  --accent-press: #1557d6;
+  --accent: #1a63ef;
+  --accent-press: #1450c9;
   --accent-soft: rgba(30, 111, 255, 0.1);
   --safe: #00b34a;
   --minor: #e5a100;
@@ -30,6 +30,8 @@
 
 /* the hidden attribute must win over the component display rules */
 [hidden] { display: none !important; }
+
+::selection { background: rgba(30, 111, 255, 0.2); color: var(--ink); }
 
 html, body {
   height: 100%;
@@ -504,7 +506,7 @@ svg { display: block; }
   align-items: center;
   justify-content: center;
   gap: 3px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.02em;
   color: #8aa0b8;
@@ -595,7 +597,7 @@ svg { display: block; }
 .wall-badge {
   padding: 4px 9px;
   border-radius: 7px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.08em;
   color: #7a4a00;
@@ -620,7 +622,7 @@ svg { display: block; }
 }
 .metric span {
   display: block;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -635,7 +637,7 @@ svg { display: block; }
 .inspect[hidden] { display: none; }
 .inspect-label {
   display: block;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -676,4 +678,52 @@ svg { display: block; }
   .shutter { width: 64px; height: 64px; }
   .shutter .shutter-ring { width: 50px; height: 50px; }
   .ctl { width: 66px; }
+}
+
+/* ── interaction states ──────────────────────────────────── */
+/* One visible focus treatment for every control, matching each control's radius. */
+.tab:focus-visible,
+.btn:focus-visible,
+.chip:focus-visible,
+.ctl:focus-visible,
+.shutter:focus-visible,
+.rec:focus-visible,
+.conn-chip:focus-visible,
+.field input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.shutter:focus-visible { outline-offset: 4px; }
+
+/* Hover only where a pointer exists (desktop preview), never a sticky touch state. */
+@media (hover: hover) {
+  .rec:hover { border-color: #bed5f0; background: #f7fbff; }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .chip.is-on:hover { color: #fff; background: var(--accent-press); border-color: var(--accent-press); }
+  .btn-quiet:hover { background: #eaf2fe; }
+  .ctl:hover { color: var(--accent); }
+  .tab:hover { color: var(--accent); }
+  .conn-chip:hover { border-color: #bed5f0; }
+  .shutter:hover .shutter-ring { transform: scale(1.03); }
+}
+
+.chip:disabled,
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* The result sheet scrolls on small phones – keep its bar quiet. */
+.sheet-card { scrollbar-width: thin; scrollbar-color: #c6d6ea transparent; }
+.sheet-card::-webkit-scrollbar { width: 6px; }
+.sheet-card::-webkit-scrollbar-thumb { background: #c6d6ea; border-radius: 999px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

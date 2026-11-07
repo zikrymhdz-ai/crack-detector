@@ -19,6 +19,14 @@
             --border: #d7e2f0;
             --card: rgba(255, 255, 255, 0.80);
 
+            /* Text-safe tones of the same palette hues. The vivid accent/warn/
+               danger colours are kept for dots, bars and borders, where 3:1 is
+               enough; body-size text uses these darker tints so it stays legible
+               on white cards and on the glass panels over the video. */
+            --accent-ink: #1554d6;
+            --warn-ink: #8a5a00;
+            --danger-ink: #c93a3c;
+
             /* consistent scale — everything below uses these */
             --r-sm: 8px;
             --r-md: 12px;
@@ -30,14 +38,19 @@
             --pill-h: 36px;        /* every top/bottom pill button */
             --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
             --dur: 0.22s;
-            --shadow: 0 8px 24px rgba(23, 60, 120, 0.10);
-            --shadow-lg: 0 12px 36px rgba(23, 60, 120, 0.16);
+            --shadow: 0 8px 24px rgba(15, 23, 42, 0.20);
+            --shadow-lg: 0 12px 36px rgba(15, 23, 42, 0.28);
         }
 
         * {
             margin: 0;
             padding: 0;
             box-sizing: border-box;
+        }
+
+        ::selection {
+            background: rgba(30, 111, 255, 0.22);
+            color: var(--text);
         }
 
         html, body {
@@ -49,6 +62,7 @@
             line-height: 1.4;
             color: var(--text);
             -webkit-font-smoothing: antialiased;
+            text-rendering: optimizeLegibility;
         }
 
         button, a {
@@ -94,6 +108,13 @@
             display: block;
         }
 
+        /* Before Start Camera (or after Stop) there is no source: keep the stage
+           clean instead of showing the browser's broken-image placeholder. */
+        .cam-box img:not([src]),
+        .cam-box img[src=""] {
+            visibility: hidden;
+        }
+
         /* AI DETECTION OVERLAY — drawn on top of the RGB feed only.
            Thermal is never AI-analyzed, so it gets no canvas. */
         #aiOverlay {
@@ -122,12 +143,12 @@
             backdrop-filter: blur(8px);
             border: 1px solid var(--border);
             box-shadow: var(--shadow);
-            color: var(--accent);
+            color: var(--accent-ink);
             pointer-events: none;
         }
 
         .cam-box.thermal .cam-tag {
-            color: #e2630a;
+            color: #8f3d00;
             border-color: rgba(226, 99, 10, 0.35);
         }
 
@@ -241,7 +262,7 @@
 
         .controls-toggle:hover {
             border-color: var(--accent);
-            color: var(--accent);
+            color: var(--accent-ink);
             box-shadow: 0 4px 12px rgba(30, 111, 255, 0.14);
         }
 
@@ -250,8 +271,9 @@
             position: absolute;
             right: var(--edge);
             top: calc(var(--edge) + var(--pill-h) + var(--gap));
-            bottom: calc(var(--bar-h) + var(--gap));
+            bottom: auto;
             width: 296px;
+            max-height: calc(100dvh - (var(--edge) + var(--pill-h) + var(--gap)) - (var(--bar-h) + var(--gap)));
             z-index: 28;
             display: flex;
             flex-direction: column;
@@ -294,7 +316,9 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            min-height: 36px;
+            gap: 10px;
+            min-height: 34px;
+            padding: 7px 0;
             border-bottom: 1px solid #e9f0f9;
             font-size: 13px;
         }
@@ -304,18 +328,36 @@
         }
 
         .info-row .k {
+            flex: 0 0 auto;
             color: var(--muted);
         }
 
         .info-row .v {
+            min-width: 0;
+            text-align: right;
+            overflow-wrap: anywhere;
             font-weight: 700;
             color: var(--text);
             font-variant-numeric: tabular-nums;
         }
 
+        /* The freshness readout is three values long: give it the full row width
+           instead of letting it wrap into the label. */
+        .info-row:has(#aiFresh) {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
+            padding: 8px 0;
+        }
+
+        .info-row:has(#aiFresh) .v {
+            text-align: left;
+            font-weight: 600;
+        }
+
         /* detection-freshness readout: amber when an AI pass is slower than the poll */
         .info-row .v.warn {
-            color: #d98a00;
+            color: var(--warn-ink);
             font-size: 12px;
             font-weight: 600;
         }
@@ -334,8 +376,8 @@
 
         .sev-safe   { background: rgba(0,179,74,0.12); color: var(--safe);   border: 1px solid rgba(0,179,74,0.35); }
         .sev-minor  { background: rgba(122,184,0,0.12); color: var(--minor); border: 1px solid rgba(122,184,0,0.35); }
-        .sev-medium { background: rgba(255,170,0,0.14); color: #d98a00;      border: 1px solid rgba(255,170,0,0.45); }
-        .sev-severe { background: rgba(255,77,79,0.12); color: var(--accent2); border: 1px solid rgba(255,77,79,0.35); }
+        .sev-medium { background: rgba(255,170,0,0.14); color: var(--warn-ink); border: 1px solid rgba(255,170,0,0.45); }
+        .sev-severe { background: rgba(255,77,79,0.12); color: var(--danger-ink); border: 1px solid rgba(255,77,79,0.35); }
         .sev-off    { background: #eef2f7; color: var(--muted);              border: 1px solid var(--border); }
 
         .temp-label {
@@ -343,8 +385,8 @@
             font-weight: 700;
         }
 
-        .temp-hot { color: var(--accent2); }
-        .temp-cold { color: var(--accent); }
+        .temp-hot { color: var(--danger-ink); }
+        .temp-cold { color: var(--accent-ink); }
 
         .info-toggle-btn {
             position: absolute;
@@ -372,13 +414,13 @@
 
         .info-toggle-btn.active {
             border-color: var(--accent);
-            color: var(--accent);
+            color: var(--accent-ink);
             background: #fff;
         }
 
         .info-toggle-btn:hover {
             border-color: var(--accent);
-            color: var(--accent);
+            color: var(--accent-ink);
         }
 
         /* every dock button is exactly the same size */
@@ -412,7 +454,7 @@
         }
 
         .ctrl-btn .sub {
-            font-size: 10px;
+            font-size: 11px;
             color: var(--muted);
             font-weight: 400;
         }
@@ -441,7 +483,7 @@
 
         .ctrl-btn.warn:hover {
             border-color: var(--accent2);
-            color: var(--accent2);
+            color: var(--danger-ink);
             box-shadow: 0 6px 16px rgba(255, 77, 79, 0.16);
         }
 
@@ -464,13 +506,19 @@
             gap: 24px;
             height: var(--bar-h);
             padding: 0 var(--edge);
-            background: rgba(255, 255, 255, 0.78);
+            background: rgba(255, 255, 255, 0.9);
             backdrop-filter: blur(12px);
             border-top: 1px solid var(--border);
             font-size: 12px;
             font-weight: 500;
             color: var(--muted);
             pointer-events: none;
+        }
+
+        .statusbar .hint {
+            margin-left: auto;
+            color: var(--muted);
+            letter-spacing: 0.2px;
         }
 
         .statusbar .it {
@@ -515,7 +563,7 @@
         <div class="cam-box" id="rgbBox">
             <div class="cam-tag">RGB</div>
             <button class="fs-btn" title="Toggle fullscreen (double-click too)">⛶</button>
-            <img id="rgbImg" alt="RGB feed">
+            <img id="rgbImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="RGB feed">
             <canvas id="aiOverlay"></canvas>
             <div class="offline"><div class="offline-msg">RGB — NO SIGNAL</div></div>
         </div>
@@ -524,7 +572,7 @@
         <div class="cam-box thermal" id="thermalBox">
             <div class="cam-tag">THERMAL</div>
             <button class="fs-btn" title="Toggle fullscreen (double-click too)">⛶</button>
-            <img id="thermalImg" alt="Thermal feed">
+            <img id="thermalImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Thermal feed">
             <div class="offline"><div class="offline-msg">THERMAL — NO SIGNAL</div></div>
         </div>
     </div>
@@ -587,7 +635,7 @@
     <!-- STATUS STRIP -->
     <div class="statusbar" id="statusbar">
         <span id="connState" class="off"><span class="dot"></span>STREAM OFF</span>
-        <span style="margin-left:auto">double-click a camera to fullscreen</span>
+        <span class="hint">double-click a camera to fullscreen</span>
     </div>
 
     <script>

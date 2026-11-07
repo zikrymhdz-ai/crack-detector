@@ -1,9 +1,12 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CrackScan — Wall Crack Detector</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
     <style>
         :root {
             --bg: #ffffff;
@@ -16,7 +19,13 @@
             --minor: #3b82f6;
             --safe: #60a5fa;
             --text: #1e293b;
-            --dim: #64748b;
+            --dim: #59697e;
+
+            --font-body: 'Exo 2', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            --font-display: 'Rajdhani', 'Segoe UI', system-ui, sans-serif;
+            --font-mono: 'Share Tech Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+            --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+            --dur: 0.18s;
         }
 
         * {
@@ -25,12 +34,43 @@
             box-sizing: border-box;
         }
 
+        ::selection {
+            background: rgba(37, 99, 235, 0.16);
+            color: var(--text);
+        }
+
+        ::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #c6d6ea;
+            border: 2px solid var(--bg);
+            border-radius: 999px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a9c0dd;
+        }
+
         body {
-            font-family: 'Exo 2', sans-serif;
+            font-family: var(--font-body);
+            font-size: 16px;
+            line-height: 1.5;
             background: var(--bg);
             color: var(--text);
             min-height: 100vh;
             overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+            text-rendering: optimizeLegibility;
+        }
+
+        a:focus-visible,
+        button:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+            border-radius: 4px;
         }
 
         /* ── HEADER ── */
@@ -38,15 +78,17 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 16px;
             padding: 12px 24px;
             border-bottom: 1px solid var(--border);
             background: var(--panel);
         }
 
         .logo {
-            font-family: 'Rajdhani', sans-serif;
+            font-family: var(--font-display);
             font-size: 1.6em;
             font-weight: 700;
+            line-height: 1;
             letter-spacing: 3px;
             text-transform: uppercase;
             color: var(--accent);
@@ -57,18 +99,20 @@
             }
 
         .header-time {
-            font-family: 'Share Tech Mono', monospace;
+            font-family: var(--font-mono);
             font-size: 0.85em;
             color: var(--dim);
+            font-variant-numeric: tabular-nums;
         }
 
         .header-badge {
-            font-family: 'Share Tech Mono', monospace;
+            font-family: var(--font-mono);
             font-size: 0.72em;
+            line-height: 1;
             letter-spacing: 2px;
             color: var(--dim);
             border: 1px solid var(--border);
-            padding: 4px 12px;
+            padding: 6px 12px;
             border-radius: 4px;
         }
 
@@ -76,34 +120,34 @@
         .page {
             max-width: 960px;
             margin: 0 auto;
-            padding: 48px 24px 80px;
+            padding: 48px 24px 72px;
         }
 
         /* ── HERO ── */
         .hero {
             text-align: center;
-            margin-bottom: 56px;
+            margin-bottom: 44px;
             position: relative;
         }
 
         .hero-eyebrow {
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.7em;
+            font-family: var(--font-mono);
+            font-size: 0.72em;
             letter-spacing: 4px;
             color: var(--dim);
             text-transform: uppercase;
-            margin-bottom: 16px;
+            margin-bottom: 14px;
         }
 
         .hero-title {
-            font-family: 'Rajdhani', sans-serif;
+            font-family: var(--font-display);
             font-size: clamp(2.8em, 6vw, 4.8em);
             font-weight: 700;
-            line-height: 1;
+            line-height: 1.02;
             letter-spacing: 2px;
             text-transform: uppercase;
             color: var(--text);
-            margin-bottom: 6px;
+            text-wrap: balance;
         }
 
             .hero-title span {
@@ -113,23 +157,25 @@
         .hero-sub {
             font-size: 0.95em;
             color: var(--dim);
-            letter-spacing: 1px;
+            letter-spacing: 0.5px;
             margin-top: 14px;
+            text-wrap: balance;
         }
 
         .hero-line {
             width: 120px;
             height: 2px;
             background: var(--accent);
-            margin: 20px auto 0;
+            margin: 24px auto 0;
             opacity: 0.5;
         }
 
         /* ── PANEL LABEL ── */
         .panel-label {
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.65em;
-            letter-spacing: 3px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            line-height: 1.4;
+            letter-spacing: 2px;
             color: var(--dim);
             text-transform: uppercase;
             margin-bottom: 14px;
@@ -137,13 +183,13 @@
 
         /* ── UPLOAD CARDS ── */
         .upload-section {
-            margin-bottom: 56px;
+            margin-bottom: 40px;
         }
 
         .card-row {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 18px;
+            gap: 16px;
         }
 
         @media (max-width: 600px) {
@@ -157,12 +203,14 @@
             flex-direction: column;
             align-items: flex-start;
             gap: 12px;
-            padding: 28px 26px;
+            padding: 26px;
             background: var(--panel);
             border: 1px solid var(--border);
             border-radius: 14px;
             cursor: pointer;
-            transition: all 0.2s;
+            transition: border-color var(--dur) var(--ease),
+                        background-color var(--dur) var(--ease),
+                        box-shadow var(--dur) var(--ease);
             text-decoration: none;
             color: var(--text);
             position: relative;
@@ -178,12 +226,13 @@
                 width: 3px;
                 border-radius: 2px;
                 background: var(--border);
-                transition: background 0.2s;
+                transition: background-color var(--dur) var(--ease);
             }
 
             .action-card:hover {
                 border-color: var(--accent);
                 background: rgba(37,99,235,0.04);
+                box-shadow: 0 8px 22px rgba(37,99,235,0.08);
             }
 
                 .action-card:hover::before {
@@ -193,6 +242,7 @@
             .action-card.red:hover {
                 border-color: var(--accent2);
                 background: rgba(30,58,138,0.04);
+                box-shadow: 0 8px 22px rgba(30,58,138,0.08);
             }
 
                 .action-card.red:hover::before {
@@ -205,23 +255,24 @@
         }
 
         .card-title {
-            font-family: 'Rajdhani', sans-serif;
+            font-family: var(--font-display);
             font-size: 1.3em;
             font-weight: 700;
+            line-height: 1.1;
             letter-spacing: 1px;
             text-transform: uppercase;
         }
 
         .card-desc {
-            font-size: 0.8em;
+            font-size: 0.82em;
             color: var(--dim);
-            line-height: 1.5;
+            line-height: 1.55;
         }
 
         .card-tag {
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.62em;
-            letter-spacing: 2px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            letter-spacing: 1.5px;
             padding: 4px 10px;
             border-radius: 4px;
             border: 1px solid var(--border);
@@ -263,7 +314,7 @@
 
         @media (max-width: 580px) {
             .page {
-                padding: 24px 14px 60px;
+                padding: 28px 16px 56px;
             }
 
             .hero {
@@ -271,7 +322,17 @@
             }
 
             .hero-title {
-                font-size: 2em;
+                font-size: 2.1em;
+                letter-spacing: 1px;
+            }
+
+            .hero-sub {
+                font-size: 0.9em;
+                margin-top: 10px;
+            }
+
+            .hero-line {
+                margin-top: 18px;
             }
 
             .action-card {
@@ -279,16 +340,31 @@
             }
 
             .header {
-                padding: 8px 12px;
+                padding: 10px 14px;
             }
 
             .logo {
-                font-size: 1.2em;
+                font-size: 1.25em;
+                letter-spacing: 2px;
             }
 
             .header-badge {
-                font-size: 0.6em;
-                padding: 3px 10px;
+                font-size: 0.7em;
+                letter-spacing: 1.5px;
+                padding: 5px 9px;
+            }
+
+            .header-time {
+                font-size: 0.75em;
+            }
+
+            .upload-section,
+            .history-section {
+                margin-bottom: 32px;
+            }
+
+            .divider {
+                margin-bottom: 32px;
             }
 
             .history-grid {
@@ -298,23 +374,23 @@
 
         @media (max-width: 380px) {
             .page {
-                padding: 16px 10px 40px;
+                padding: 20px 12px 48px;
             }
 
             .hero-title {
-                font-size: 1.6em;
+                font-size: 1.7em;
             }
 
             .action-card {
-                padding: 16px 14px;
+                padding: 18px 16px;
             }
 
             .card-icon {
-                font-size: 1.4em;
+                font-size: 1.5em;
             }
 
             .card-title {
-                font-size: 1em;
+                font-size: 1.05em;
             }
         }
 
@@ -327,7 +403,7 @@
         }
 
         .stat-value {
-            font-family: 'Rajdhani', sans-serif;
+            font-family: var(--font-display);
             font-size: 2em;
             font-weight: 700;
             line-height: 1;
@@ -335,16 +411,16 @@
         }
 
         .stat-label {
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.62em;
-            letter-spacing: 3px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            letter-spacing: 2px;
             color: var(--dim);
             text-transform: uppercase;
         }
 
         /* ── HISTORY ── */
         .history-section {
-            margin-bottom: 56px;
+            margin-bottom: 40px;
         }
 
         .history-grid {
@@ -358,11 +434,13 @@
             border: 1px solid var(--border);
             border-radius: 12px;
             overflow: hidden;
-            transition: all 0.2s;
+            transition: border-color var(--dur) var(--ease),
+                        box-shadow var(--dur) var(--ease);
         }
 
             .history-card:hover {
                 border-color: var(--accent);
+                box-shadow: 0 8px 22px rgba(37, 99, 235, 0.08);
             }
 
         .history-img {
@@ -382,8 +460,8 @@
             gap: 6px;
             padding: 5px 12px;
             border-radius: 20px;
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.7em;
+            font-family: var(--font-mono);
+            font-size: 0.72em;
             font-weight: 600;
             letter-spacing: 1px;
             margin-bottom: 8px;
@@ -391,32 +469,33 @@
 
         .level-0 {
             background: rgba(96,165,250,0.12);
-            color: var(--safe);
-            border: 1px solid rgba(96,165,250,0.3);
+            color: var(--accent);
+            border: 1px solid rgba(96,165,250,0.42);
         }
 
         .level-1 {
             background: rgba(59,130,246,0.1);
-            color: var(--minor);
-            border: 1px solid rgba(59,130,246,0.25);
+            color: var(--accent);
+            border: 1px solid rgba(59,130,246,0.35);
         }
 
         .level-2 {
             background: rgba(37,99,235,0.1);
-            color: var(--warn);
-            border: 1px solid rgba(37,99,235,0.25);
+            color: var(--accent2);
+            border: 1px solid rgba(37,99,235,0.3);
         }
 
         .level-3 {
-            background: rgba(30,58,138,0.1);
+            background: rgba(30,58,138,0.12);
             color: var(--accent2);
-            border: 1px solid rgba(30,58,138,0.25);
+            border: 1px solid rgba(30,58,138,0.3);
         }
 
         .history-meta {
-            font-family: 'Share Tech Mono', monospace;
-            font-size: 0.68em;
+            font-family: var(--font-mono);
+            font-size: 0.7em;
             color: var(--dim);
+            font-variant-numeric: tabular-nums;
         }
 
         /* ── NAV LINKS ── */
@@ -435,23 +514,56 @@
             border: 1px solid var(--border);
             border-radius: 10px;
             color: var(--dim);
-            font-family: 'Exo 2', sans-serif;
-            font-size: 0.85em;
+            font-family: var(--font-body);
+            font-size: 0.86em;
             font-weight: 600;
+            line-height: 1.2;
             text-decoration: none;
-            transition: all 0.2s;
+            transition: border-color var(--dur) var(--ease),
+                        color var(--dur) var(--ease),
+                        background-color var(--dur) var(--ease),
+                        box-shadow var(--dur) var(--ease);
         }
 
             .nav-link:hover {
                 border-color: var(--accent);
                 color: var(--accent);
+                background: #fff;
+                box-shadow: 0 4px 14px rgba(37, 99, 235, 0.1);
+            }
+
+            .nav-link.is-retrain {
+                border-color: var(--accent2);
+                color: var(--accent2);
+                background: rgba(30,58,138,.04);
+                cursor: pointer;
+            }
+
+            .nav-link.is-retrain:hover {
+                background: rgba(30,58,138,.08);
+                box-shadow: 0 4px 14px rgba(30, 58, 138, 0.1);
+            }
+
+            .nav-link:disabled {
+                opacity: 0.55;
+                cursor: progress;
+                transform: none;
             }
 
         /* ── DIVIDER ── */
         .divider {
             height: 1px;
             background: var(--border);
-            margin: 40px 0;
+            margin: 0 0 40px;
+        }
+
+        #retrainMsg {
+            text-align: center;
+            font-family: var(--font-mono);
+            font-size: 0.74em;
+            color: var(--dim);
+            padding: 14px 0 0;
+            min-height: 32px;
         }
     </style>
 </head>
@@ -533,11 +645,11 @@
         <div class="nav-row">
             <a href="/history" class="nav-link">📋 Full History</a>
             <a href="/live" class="nav-link">🔴 Live Camera</a>
-            <button class="nav-link" id="retrainBtn" onclick="retrainModel()" style="border-color:var(--accent2);color:var(--accent2);background:rgba(30,58,138,.04);cursor:pointer;font-family:'Exo 2',sans-serif">
+            <button class="nav-link is-retrain" id="retrainBtn" onclick="retrainModel()">
                 🧠 Retrain AI — <span id="retrainCount">{{ fb_correct }}</span> samples
             </button>
         </div>
-        <div id="retrainMsg" style="text-align:center;font-family:'Share Tech Mono',monospace;font-size:.72em;color:var(--dim);padding:12px 0 0;min-height:30px"></div>
+        <div id="retrainMsg"></div>
 
     </div>
 
