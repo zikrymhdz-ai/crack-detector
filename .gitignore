@@ -29,6 +29,12 @@ eval_after*_sheet.jpg
 *.cache
 dist/
 
+# ── Training scratch (datasets are rebuilt, not versioned) ────────
+fine_dataset/
+runs/
+feedback_train/images/
+feedback_train/labels/
+
 # ── OS / editor ───────────────────────────────────────────────────
 .DS_Store
 Thumbs.db

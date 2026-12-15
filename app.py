@@ -173,7 +173,7 @@ def roboflow_predict(frame):
         return [], [], []
 
 
-INFER_CONF = 0.20
+INFER_CONF = 0.15   # 2026-12: retrained weights on real masonry need 0.15 to keep recall
 INFER_IOU = 0.50
 TILE_SIZE = 640   # static images are inferred as 640px tiles (20% overlap)
 

@@ -64,6 +64,22 @@ def load_rgb(path):
     return raw
 
 
+def use_weights(path):
+    """Score a candidate checkpoint instead of the one app.py loaded.
+
+    The cache lives in its own folder so candidate masks can never be served
+    back to a later run of the shipped weights (and vice versa).
+    """
+    global CACHE
+    import torch  # noqa: F401  (ensure ultralytics runtime is warm)
+    A.model = A.YOLO(path)
+    A.AI_READY = True
+    A.MODEL_NAME = os.path.basename(path)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    CACHE = os.path.join(ROOT, '.eval_cache', f'w_{stem}')
+    print(f'scoring with {path}')
+
+
 def score(refresh=False, verbose=False):
     cfg = load_set()
     tp = fp = fn = tn = 0
@@ -114,4 +130,9 @@ def score(refresh=False, verbose=False):
 
 
 if __name__ == '__main__':
+    if '--weights' in sys.argv:
+        use_weights(sys.argv[sys.argv.index('--weights') + 1])
+    if '--conf' in sys.argv:
+        A.INFER_CONF = float(sys.argv[sys.argv.index('--conf') + 1])
+        print(f'INFER_CONF={A.INFER_CONF}')
     score(refresh='--refresh' in sys.argv, verbose='--verbose' in sys.argv)

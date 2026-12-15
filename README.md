@@ -136,9 +136,62 @@ python scripts/score.py --verbose     # cached model output
 python scripts/score.py --refresh     # re-run the segmenter
 ```
 
-Reference point on the bundled 56-image set: recall 1.00 on the crack images,
-with false positives limited to non-wall scenes (people, posters, diagrams).
-Brick / block / stone walls are detected normally.
+Reference point on the bundled 56-image set with the current weights: recall
+0.889, precision 0.865 (32/36 crack images, 5 false positives, all non-wall
+content: people, rooms, posters). `scripts/eval_holdout.py` scores the same
+model on real masonry it has never seen, which is the number that reflects a
+site inspection:
+
+```bash
+python scripts/eval_holdout.py --split test
+```
+
+### Model training
+
+`crack_fine.pt` is a YOLOv8s-seg, one class `crack`, fine-tuned from the
+previous shipped weights (kept at `weights/crack_fine_BACKUP_20261215.pt`)
+on real, human-masked masonry:
+
+| source | content | role |
+| --- | --- | --- |
+| YTU-CrackIS (Zenodo 19051849) | 2.4k masonry patches, polygon labels | positives |
+| UK masonry inspections (Zenodo 18458458) | 100 phone photos, pixel masks | positives |
+| Brickwork Cracks Dataset (Zenodo 8014150) | 350 intact brick walls | hard negatives |
+| varcoder crack-segmentation (HF) | 2.3k concrete / asphalt, pixel masks | retention |
+
+The negative set matters as much as the positive one: an earlier attempt using
+only synthetic cracks on brick taught the model "brick texture is not a crack"
+and erased real brick cracks, so intact walls are supplied as real photographs
+while every positive is a real annotated crack.
+
+Reproduce (dataset folders are git-ignored, rebuild them with):
+
+```bash
+python scripts/fetch_brick_walls.py --profile brick --limit 150   # wall photos
+python scripts/import_real_masonry.py --zip fine_dataset/real/YTU-CrackIS.zip \
+    --kinds yolo --tag ytu
+python scripts/import_real_masonry.py \
+    --zip fine_dataset/real/masonry_crack_images.zip \
+          fine_dataset/real/masonry_crack_masks.zip --kinds pairs --tag uk
+python scripts/import_real_masonry.py --zip fine_dataset/real/brickwork_cracks.zip \
+    --kinds negatives --tag bbn
+python scripts/build_fine_dataset.py --synth fine_dataset/raw_synth --out fine_dataset
+python scripts/finetune_v2.py --epochs 12 --lr0 0.0003 --name v4
+python scripts/score.py --weights runs/finetune/v4/weights/best.pt --refresh
+python scripts/eval_holdout.py --weights runs/finetune/v4/weights/best.pt --split test
+```
+
+Only copy `best.pt` over `crack_fine.pt` when both the curated set and the
+masonry holdout improve. `INFER_CONF` is 0.15: the retrained weights are less
+trigger-happy, and 0.20 costs recall without reducing false positives.
+
+Measured on the 255 cracked / 57 intact held-out masonry images:
+
+| | previous weights | current |
+| --- | --- | --- |
+| cracks found | 0.545 | **0.675** |
+| mask IoU | 0.227 | **0.384** |
+| false alarms on intact walls | 0.772 | **0.404** |
 
 ## Layout
 
