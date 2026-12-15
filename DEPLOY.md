@@ -15,7 +15,7 @@ works from any WiFi.
 
 ## 1. Publish the weights (one time)
 
-`crack_fine.pt` is ~95 MB and is not in git. It is published as a GitHub release
+`crack_fine.pt` is ~23 MB and is not in git. It is published as a GitHub release
 asset so the build can fetch it:
 
 ```
@@ -30,7 +30,7 @@ host, set `MODEL_URL`.
 1. Go to <https://dashboard.render.com> → **New** → **Blueprint**.
 2. Pick `zikrymhdz-ai/crack-detector`. Render reads `render.yaml`.
 3. Choose the **Starter** plan (2 GB RAM). The free 512 MB instance cannot hold
-   torch plus the 95 MB model.
+   torch plus the model.
 4. Apply. First build takes ~5–10 min (CPU torch wheels + weights download).
 5. When it is live, note two things:
    - the URL, e.g. `https://crackscan-xxxx.onrender.com`

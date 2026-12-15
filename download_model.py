@@ -1,6 +1,6 @@
 """Fetch the crack segmentation weights during a cloud build.
 
-`crack_fine.pt` is ~95 MB and is not committed to git (see .gitignore), so the
+`crack_fine.pt` is ~23 MB and is not committed to git (see .gitignore), so the
 deployed copy has to pull it during the build. The weights are published as a
 GitHub release asset on this repository.
 
@@ -20,7 +20,10 @@ DEFAULT_URL = (
     "https://github.com/zikrymhdz-ai/crack-detector/releases/download/"
     "weights/crack_fine.pt"
 )
-MIN_BYTES = 40 * 1024 * 1024          # sanity floor: the real file is ~95 MB
+# Sanity floor only. The shipped checkpoint is ~23 MB, but older or
+# cut-down variants are smaller, so keep this well below the real size and
+# rely on Content-Length below to catch a truncated transfer.
+MIN_BYTES = 8 * 1024 * 1024
 
 
 def human(n):
@@ -40,6 +43,7 @@ def main():
 
     print(f"[model] downloading {url}")
     tmp = out + ".part"
+    total = 0
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "crackscan-build"})
         with urllib.request.urlopen(req, timeout=180) as resp, open(tmp, "wb") as fh:
@@ -66,6 +70,13 @@ def main():
         return 1
 
     size = os.path.getsize(tmp)
+    if total and size != total:
+        print(f"[model] incomplete download ({human(size)} of {human(total)}) - aborting")
+        try:
+            os.remove(tmp)
+        except Exception:
+            pass
+        return 1
     if size < MIN_BYTES:
         print(f"[model] downloaded file is too small ({human(size)}) - aborting")
         os.remove(tmp)

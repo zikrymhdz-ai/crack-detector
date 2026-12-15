@@ -43,7 +43,7 @@ can reach it over the LAN.
 
 ### Model weights
 
-`*.pt` files are **not** committed (`crack_fine.pt` alone is ~95 MB). Place the
+`*.pt` files are **not** committed (`crack_fine.pt` alone is ~23 MB). Place the
 segmentation checkpoint in the project root:
 
 ```
@@ -51,8 +51,8 @@ crack_fine.pt
 ```
 
 If it is missing the app still boots and falls back to the edge-only /
-Roboflow path. Training helpers live in `scripts/` (`train_fine.py`,
-`build_fine_dataset.py`, `eval_fine.py`).
+Roboflow path. Training and evaluation helpers live in `scripts/` — see
+[Model training](#model-training) below.
 
 ## Main routes
 
