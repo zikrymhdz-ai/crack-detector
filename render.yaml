@@ -1,6 +1,36 @@
+# Render blueprint for the DEPLOYED copy of CrackScan.
+#
+# This copy is NOT the live scanner: it holds the captured pictures and marker
+# positions so a headset on a different network can fetch them. The PC keeps the
+# camera and does the analysis; it pushes finished captures here.
+#
+# Deploy: render.com -> New -> Blueprint -> pick this repo. Render reads this
+# file, builds with the CPU-only requirements, downloads the weights, and asks
+# for nothing else. Copy the generated CRACK_CLOUD_TOKEN into the PC afterwards
+# (see DEPLOY.md).
 services:
   - type: web
     name: crackscan
-    env: python
-    buildCommand: pip install -r requirements.txt && python download_model.py
-    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT
+    runtime: python
+    plan: starter          # 2 GB RAM: torch + a 95 MB model will not fit in 512 MB
+    region: singapore
+    healthCheckPath: /api/mobile/health
+    buildCommand: pip install -r requirements-cloud.txt && python download_model.py
+    startCommand: gunicorn app:app -c gunicorn.conf.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      # Turn on cloud behaviour: refuse camera/live routes, require the token
+      # for destructive ones.
+      - key: CRACKSCAN_CLOUD
+        value: "1"
+      # No GPU on this host. Keep it explicit rather than relying on detection.
+      - key: CRACK_DEVICE
+        value: cpu
+      - key: CRACK_CLOUD_TOKEN
+        generateValue: true
+      # Keep the CPU wheels from oversubscribing the instance.
+      - key: OMP_NUM_THREADS
+        value: "2"
+      - key: MALLOC_ARENA_MAX
+        value: "2"

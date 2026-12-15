@@ -226,10 +226,59 @@ def predict(frame, augment=False, imgsz=640):
 # here so it can be re-enabled for a model that does support it.
 USE_TTA = False
 
+# ─────────────────────────────────────────────
+# DEVICE SELECTION - the crack segmenter is the ONLY part of the pipeline
+# that can use a GPU. Everything downstream (masonry profile, mortar trim,
+# ridge contrast, measurement, severity) is pure NumPy/OpenCV on the CPU.
+#
+#   CRACK_DEVICE=cpu        always CPU  (default: runs on any host, no CUDA)
+#   CRACK_DEVICE=0          CUDA device 0 (also accepts 1, cuda:0, ...)
+#   CRACK_DEVICE=auto       CUDA when available, otherwise CPU
+#
+# Hardcoding a CUDA index here used to crash the whole analysis on a machine
+# without a GPU ("Invalid CUDA 'device=0' requested"), so resolve it once and
+# never let a probing failure bubble up into a request.
+# ─────────────────────────────────────────────
+CRACK_DEVICE_ENV = os.environ.get('CRACK_DEVICE', 'cpu').strip() or 'cpu'
+_DEVICE_CACHE = {'value': None}
+
+
+def _infer_device():
+    """Resolve the ultralytics ``device=`` value once, defensively."""
+    if _DEVICE_CACHE['value'] is not None:
+        return _DEVICE_CACHE['value']
+
+    want = CRACK_DEVICE_ENV.lower()
+    dev = 'cpu'
+    if want == 'auto':
+        try:
+            import torch
+            dev = 0 if torch.cuda.is_available() else 'cpu'
+        except Exception as e:
+            print(f"NOTE: torch unavailable for device probe ({e}) - using CPU")
+            dev = 'cpu'
+    elif want not in ('cpu', 'cpu:0', ''):
+        dev = int(want) if want.isdigit() else want
+    _DEVICE_CACHE['value'] = dev
+    print(f"[device] crack inference device = {dev} (CRACK_DEVICE={CRACK_DEVICE_ENV})")
+    return dev
+
+
 def _run_model_once(net, frame, imgsz, augment=False):
-    return net(frame, conf=INFER_CONF, iou=INFER_IOU, imgsz=imgsz,
-               augment=bool(augment and USE_TTA), verbose=False, device=0,
-               retina_masks=True)[0]
+    try:
+        return net(frame, conf=INFER_CONF, iou=INFER_IOU, imgsz=imgsz,
+                   augment=bool(augment and USE_TTA), verbose=False,
+                   device=_infer_device(), retina_masks=True)[0]
+    except Exception as e:
+        # A GPU that disappears (driver reset, another process holding the
+        # VRAM) must degrade to CPU instead of failing the whole capture.
+        if _infer_device() != 'cpu' and 'CUDA' in str(e).upper():
+            print(f"NOTE: CUDA inference failed ({e}) - retrying on CPU")
+            _DEVICE_CACHE['value'] = 'cpu'
+            return net(frame, conf=INFER_CONF, iou=INFER_IOU, imgsz=imgsz,
+                       augment=bool(augment and USE_TTA), verbose=False,
+                       device='cpu', retina_masks=True)[0]
+        raise
 
 def _infer_imgsz_for_image(H, W):
     """Largest tile-friendly imgsz for a full-frame pass (max 1024)."""
@@ -392,6 +441,12 @@ CRACK_MAX_COMPACT    = 0.50   # 4*pi*area / perimeter^2
 CRACK_MIN_TROUGH     = 5.0    # grey levels of flank contrast (absolute floor)
 CRACK_MIN_TROUGH_REL = 0.055  # ...or this share of the local wall brightness
 CRACK_MIN_TROUGH_FRAC = 0.42  # share of centreline points that must be a trough
+# A crack is a valley INSIDE one surface, so the wall on its left and its right is
+# the same wall: comparable brightness. An object boundary (a person against the
+# background, a table edge, a window reveal) is a stroke BETWEEN two different
+# surfaces, so the two flanks differ a lot. Measured on the labelled set, true
+# cracks stay under 0.41 while those boundaries sit at 0.46-0.65.
+CRACK_MAX_FLANK_ASYM = 0.50  # median |left-right| / max(left,right)
 
 # Local-contrast ("darker than the wall right here") gate, see _dark_stroke_mask.
 CRACK_LOCAL_REL   = 0.10   # relative drop vs the mid-scale background
@@ -497,12 +552,14 @@ def _ridge_contrast(comp, skel, gray):
     for hairline cracks (2-3 px) and for wide open fissures (15+ px) alike.
 
     `comp`, `skel` and `gray` must already be cropped to the same ROI.
-    Returns (median trough contrast, share of points that are troughs), or
-    (None, 0.0) when there is no centreline to sample.
+    Returns (median trough contrast, share of points that are troughs, median
+    flank brightness asymmetry), or (None, 0.0, 0.0) when there is no centreline
+    to sample. The asymmetry is what tells a crack inside a wall apart from an
+    edge BETWEEN two surfaces, see CRACK_MAX_FLANK_ASYM.
     """
     ys, xs = np.nonzero(skel)
     if len(xs) == 0:
-        return None, 0.0
+        return None, 0.0, 0.0
     H, W = gray.shape[:2]
     dist = cv2.distanceTransform(comp, cv2.DIST_L2, 5)
     ux, uy = _skeleton_normals(skel)
@@ -517,13 +574,19 @@ def _ridge_contrast(comp, skel, gray):
     centre = g[ys, xs]
     nx, ny = ux[ys, xs], uy[ys, xs]
     best = np.full(len(xs), -255.0, np.float32)
+    asym = np.zeros(len(xs), np.float32)
     for scale in (1.15, 1.9):
         off = half * scale + 2.0
         left = sample(xs + nx * off, ys + ny * off)
         right = sample(xs - nx * off, ys - ny * off)
         trough = np.minimum(left, right) - centre
+        # Keep the asymmetry of whichever probe distance gave the deeper valley.
+        win = trough > best
+        if np.any(win):
+            asym[win] = (np.abs(left[win] - right[win])
+                         / np.maximum(np.maximum(left[win], right[win]), 1.0))
         best = np.maximum(best, trough)
-    return float(np.median(best)), float((best > 6.0).mean())
+    return float(np.median(best)), float((best > 6.0).mean()), float(np.median(asym))
 
 
 def _masonry_profile(gray):
@@ -606,23 +669,45 @@ def _masonry_profile(gray):
         detected = bool(gaps.size >= 3 and regular <= MASONRY_MAX_PITCH_MAD)
         # Raster of the mortar joints themselves. A stroke that lies ON it is
         # wall texture (brick outlines, joints); a crack normally crosses it.
+        # Two rasters are kept: `joint` holds only the regular bed-joint family
+        # (what `_reject_mortar_joints` was validated against, so a cropped photo
+        # of one cracked block is not thrown away wholesale) and `joint_all` adds
+        # the perpendicular head joints, which is what a brick OUTLINE follows and
+        # what `_trim_mortar_pixels` cuts back out of a stroke.
         joint = np.zeros(gray.shape[:2], np.uint8)
+        joint_all = np.zeros(gray.shape[:2], np.uint8)
         if detected:
             try:
                 thick = int(np.clip((pitch or 12.0) * 0.12, 3, 9))
+                near2 = circ_dist(angs, (a1 + math.pi / 2.0) % math.pi) <= MASONRY_ANGLE_TOL
+                flat = np.asarray(segs).reshape(-1, 4)
                 for i in np.where(near1)[0]:
-                    x1, y1, x2, y2 = np.asarray(segs).reshape(-1, 4)[i]
+                    x1, y1, x2, y2 = flat[i]
                     cv2.line(joint, (int(x1), int(y1)), (int(x2), int(y2)), 255, thick)
                 joint = cv2.dilate(joint, np.ones((5, 5), np.uint8), 1)
+                joint_all = joint.copy()
+                # Only SHORT perpendicular segments are head joints: in running
+                # bond a head joint is one course tall (~one pitch). A crack is
+                # long, and a vertical crack is exactly what Hough would find as a
+                # long perpendicular "joint" - painting it here would erase the
+                # very crack being measured.
+                max_head = 1.5 * pitch if pitch else 0.0
+                head = near2 & ((lens <= max_head) if max_head > 0 else np.zeros_like(near2))
+                for i in np.where(head)[0]:
+                    x1, y1, x2, y2 = flat[i]
+                    cv2.line(joint_all, (int(x1), int(y1)), (int(x2), int(y2)), 255, thick)
+                joint_all = cv2.dilate(joint_all, np.ones((5, 5), np.uint8), 1)
             except Exception:
                 joint = np.zeros(gray.shape[:2], np.uint8)
+                joint_all = np.zeros(gray.shape[:2], np.uint8)
 
         prof.update({'detected': detected,
                      'axes': (a1, (a1 + math.pi / 2.0) % math.pi),
                      'pitch': round(pitch, 1),
                      'support': round(support, 3),
                      'regularity': round(regular, 3),
-                     'joint': joint})
+                     'joint': joint,
+                     'joint_all': joint_all})
     except Exception as e:
         print(f'masonry profile error: {e}')
     return prof
@@ -718,6 +803,53 @@ def _reject_mortar_joints(candidates, prof):
     if sum(jointish) < 3:
         return candidates            # 1-2 strokes: a crack, not a grid
     return [c for c, is_joint in zip(candidates, jointish) if not is_joint]
+
+
+def _trim_mortar_pixels(candidates, prof, min_len=30.0):
+    """Cut the mortar-grid pixels out of each stroke and re-measure what is left.
+
+    The segmenter usually lights up a brick OUTLINE together with the crack that
+    touches it, so one connected blob carries both. `_reject_mortar_joints` can
+    only drop such a blob whole - which would throw the crack away with it, so the
+    result was a correctly-detected crack drawn as red lines running along the
+    mortar joints of the blocks around it.
+
+    Instead the joint pixels are removed from the stroke and the stroke is
+    re-measured on the longest remaining run. A stroke that lies almost entirely
+    ON the grid is wall texture (a brick outline) and is dropped. When the cut
+    leaves too little to be a crack at all, the stroke itself is the crack (e.g. a
+    crack running along a bed joint, which the joint raster follows) and the
+    original is kept rather than deleting the evidence.
+    """
+    joint = prof.get('joint_all') if prof else None
+    if joint is None:
+        joint = prof.get('joint') if prof else None
+    if joint is None or not np.any(joint):
+        return candidates
+    out = []
+    for skel, contour, length, width, conf in candidates:
+        if skel is None or joint.shape[:2] != skel.shape[:2]:
+            out.append((skel, contour, length, width, conf))
+            continue
+        ys, xs = np.nonzero(skel)
+        if len(xs) and float((joint[ys, xs] > 0).mean()) >= 0.85:
+            continue                     # pure brick outline, no crack in it
+        cut = cv2.bitwise_and(skel, cv2.bitwise_not(joint))
+        if cv2.countNonZero(cut) < 10:
+            out.append((skel, contour, length, width, conf))
+            continue
+        n, lab, stats, _ = cv2.connectedComponentsWithStats(cut)
+        if n <= 1:
+            out.append((skel, contour, length, width, conf))
+            continue
+        k = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        run = np.where(lab == k, 255, 0).astype(np.uint8)
+        new_len = _skeleton_length(run)
+        if new_len < min_len:
+            out.append((skel, contour, length, width, conf))
+            continue
+        out.append((run, contour, round(float(new_len), 1), width, conf))
+    return out
 
 def _draw_wall_tag(img, prof, where='bottom'):
     """Small caption naming the masonry the scan is standing in front of.
@@ -962,15 +1094,15 @@ def measure_combined_mask(mask, conf=1.0, frame=None, masonry=None, debug=None):
             if debug is not None:
                 debug.append(('too compact', area, length))
             continue
-        trough = trough_frac = None
+        trough = trough_frac = flank = None
         if gray is not None and skel_out is not None:
             pad = int(CRACK_MAX_WIDTH) + 8
             x0, y0 = max(0, bx - pad), max(0, by - pad)
             x1, y1 = min(W, bx + bw + pad), min(H, by + bh + pad)
             roi = gray[y0:y1, x0:x1]
-            trough, trough_frac = _ridge_contrast(comp[y0:y1, x0:x1],
-                                                  skel_out[y0:y1, x0:x1],
-                                                  roi)
+            trough, trough_frac, flank = _ridge_contrast(comp[y0:y1, x0:x1],
+                                                         skel_out[y0:y1, x0:x1],
+                                                         roi)
             # The required contrast scales with the wall's own brightness, so a
             # faint hairline on a bright wall and a clear crack on a dark brick
             # wall are judged the same way.
@@ -981,6 +1113,12 @@ def measure_combined_mask(mask, conf=1.0, frame=None, masonry=None, debug=None):
                 if debug is not None:
                     debug.append(('no trough', round(trough or -1, 1),
                                   round(need, 1), round(trough_frac, 2), area, length))
+                continue
+            # Two very different flank brightnesses mean the stroke runs BETWEEN
+            # two surfaces (an object outline), not through one cracked wall.
+            if flank > CRACK_MAX_FLANK_ASYM:
+                if debug is not None:
+                    debug.append(('between two surfaces', round(flank, 2), area, length))
                 continue
 
         width = max(1.0, min((area / length if length > 0 else 1.0), 40))
@@ -998,6 +1136,9 @@ def measure_combined_mask(mask, conf=1.0, frame=None, masonry=None, debug=None):
     candidates = _reject_mortar_joints(candidates, masonry)
     if debug is not None and len(candidates) != n_before:
         debug.append(('mortar grid', n_before, len(candidates)))
+    # Whatever survived can still have brick outlines welded to it; cut the
+    # joint pixels out so the measured (and drawn) line is the crack only.
+    candidates = _trim_mortar_pixels(candidates, masonry, min_len)
 
     candidates.sort(key=lambda t: t[2], reverse=True)
     return candidates
@@ -1433,6 +1574,166 @@ def _image_base():
                 port = 5000
         return f'http://{ip}:{port}'
     return host or 'http://localhost:5000'
+
+
+# ─────────────────────────────────────────────
+# CLOUD MODE - local capture -> deployed copy
+# ─────────────────────────────────────────────
+# The PC keeps the camera and runs the full analysis; the deployed server only
+# stores the finished picture so a headset on a DIFFERENT network can fetch it.
+#
+#   On the PC (sender):     CRACK_CLOUD_URL=https://crackscan.onrender.com
+#                           CRACK_CLOUD_TOKEN=<shared secret>
+#   On the server (cloud):  CRACKSCAN_CLOUD=1
+#                           CRACK_CLOUD_TOKEN=<same secret>
+#
+# CRACK_CLOUD_URL may also be the first line of cloud_url.txt next to app.py.
+# When it is unset nothing is forwarded and the local app behaves as before.
+CLOUD_MODE = os.environ.get('CRACKSCAN_CLOUD', '0').strip().lower() in ('1', 'true', 'yes', 'on')
+CLOUD_TOKEN = os.environ.get('CRACK_CLOUD_TOKEN', '').strip()
+
+# Endpoints that only make sense where the camera physically is.
+_LOCAL_ONLY_PREFIXES = (
+    '/live', '/video_feed', '/live_stats', '/live_contours',
+    '/vr_', '/stop_camera', '/analyze_live', '/retrain',
+    '/feedback', '/save_capture',
+)
+# Destructive endpoints also exist in the cloud, but need the shared token.
+_TOKEN_ROUTES = ('/delete_all', '/delete_selected', '/retrain', '/feedback')
+
+
+def _supplied_token():
+    try:
+        if request.form:
+            tok = request.form.get('token')
+            if tok:
+                return tok
+    except Exception:
+        pass
+    return (request.headers.get('X-Cloud-Token')
+            or request.args.get('token')
+            or '')
+
+
+def _token_ok():
+    """True when the request may run a destructive/costly route.
+
+    With CRACK_CLOUD_TOKEN unset (the normal local run) everything is allowed,
+    so the PC workflow is untouched.
+    """
+    if not CLOUD_TOKEN:
+        return True
+    return _supplied_token().strip() == CLOUD_TOKEN
+
+
+@app.before_request
+def _cloud_guard():
+    """Refuse camera/live routes on a deployed copy that has no camera."""
+    if not CLOUD_MODE:
+        return None
+    from flask import jsonify
+    path = request.path
+    if path.startswith('/api/cloud/'):
+        return None                      # guarded by its own token check
+    if path.startswith(_LOCAL_ONLY_PREFIXES):
+        return jsonify({'error': 'camera and live endpoints run on the PC only',
+                        'cloud': True}), 503
+    if path.startswith(_TOKEN_ROUTES) and not _token_ok():
+        return jsonify({'error': 'missing or invalid token'}), 403
+    return None
+
+
+def _cloud_url():
+    """Deployed server base URL, or None when forwarding is not configured."""
+    raw = os.environ.get('CRACK_CLOUD_URL', '').strip()
+    if not raw:
+        try:
+            if os.path.exists('cloud_url.txt'):
+                with open('cloud_url.txt', 'r', encoding='utf-8') as fh:
+                    raw = fh.readline().strip()
+        except Exception:
+            raw = ''
+    if not raw:
+        return None
+    if '://' not in raw:
+        raw = 'https://' + raw
+    return raw.rstrip('/')
+
+
+_CLOUD_WARNED = {'value': False}
+
+
+def _cloud_forward(saved):
+    """Copy freshly analysed captures to the deployed server (fire and forget).
+
+    Runs on a daemon thread so a slow or missing uplink never delays the
+    capture button. The picture is sent as stored (already annotated), so the
+    cloud does no inference - it only serves it to the headset. Failures are
+    logged, never raised: the local record is already saved.
+    """
+    base = _cloud_url()
+    if not base:
+        if not _CLOUD_WARNED['value']:
+            _CLOUD_WARNED['value'] = True
+            print('[cloud] CRACK_CLOUD_URL not set - captures stay local only')
+        return
+
+    def _worker():
+        import time
+        try:
+            import requests
+        except Exception as e:
+            print(f'[cloud] requests unavailable ({e}) - capture not forwarded')
+            return
+
+        files, fields = {}, {}
+        try:
+            for i, item in enumerate(saved):
+                path = (item.get('image_path') or '').lstrip('/')
+                if not os.path.exists(path):
+                    continue
+                with open(path, 'rb') as fh:
+                    payload = fh.read()
+                cam = item.get('camera_type') or 'rgb'
+                if cam == 'thermal' and 'thermal' not in files:
+                    field = 'thermal'
+                elif i == 0 and 'image' not in files:
+                    field = 'image'
+                else:
+                    field = f'image_{len(files)}'
+                mime = 'image/png' if path.lower().endswith('.png') else 'image/jpeg'
+                files[field] = (os.path.basename(path), payload, mime)
+                fields[f'meta_{field}'] = json.dumps({
+                    'level': item.get('level', 0),
+                    'cracks': item.get('cracks', 0),
+                    'area': item.get('area', 0),
+                    'width': item.get('width', 0),
+                    'camera_type': cam,
+                })
+            if not files:
+                return
+
+            headers = {'X-Cloud-Token': CLOUD_TOKEN} if CLOUD_TOKEN else {}
+            last = None
+            for attempt in range(3):
+                try:
+                    r = requests.post(f'{base}/api/cloud/ingest', files=files,
+                                      data=fields, headers=headers, timeout=30)
+                    if r.status_code < 300:
+                        print(f'[cloud] forwarded {len(files)} capture(s) to {base}')
+                        return
+                    last = f'HTTP {r.status_code}: {r.text[:200]}'
+                except Exception as e:
+                    last = str(e)
+                time.sleep(1.5 * (attempt + 1))
+            print(f'[cloud] forward failed ({last})')
+        except Exception as e:
+            print(f'[cloud] forward error: {e}')
+
+    try:
+        _th.Thread(target=_worker, daemon=True).start()
+    except Exception as e:
+        print(f'[cloud] could not start forwarder: {e}')
 
 
 def _image_base64(image_path):
@@ -1921,13 +2222,21 @@ def save_capture():
             emit_saved_crack(record_id, level, total_area, img_path, cam_type)
             saved.append({'id': record_id, 'camera_type': cam_type,
                           'image_path': img_path, 'cracks': crack_count,
-                          'level': level, 'status': status})
+                          'level': level, 'status': status,
+                          'area': total_area, 'width': avg_width})
         except Exception as e:
             print(f"DB write error (save_capture {cam_type}): {e}")
             return jsonify({'error': str(e)}), 500
 
     if not saved:
         return jsonify({'error': 'Nothing was saved'}), 400
+
+    # Mirror the finished capture to the deployed copy so a headset on another
+    # network sees it too. No-op unless CRACK_CLOUD_URL / cloud_url.txt is set.
+    try:
+        _cloud_forward(saved)
+    except Exception as e:
+        print(f'[cloud] forward error: {e}')
 
     return jsonify({
         'success': True,
@@ -1938,6 +2247,89 @@ def save_capture():
         'level': saved[0]['level'],
         'cracks': saved[0]['cracks'],
         'status': saved[0]['status'],
+        'placement': 'pending',
+    })
+
+# ─────────────────────────────────────────────
+@app.route('/api/cloud/ingest', methods=['POST'])
+def cloud_ingest():
+    """Accept an already-analysed capture from the PC that owns the camera.
+
+    The PC keeps the camera and draws the crack line locally; this server only
+    stores the finished picture and its numbers so a headset on a different
+    network can fetch it. Deliberately does NO inference: the image is already
+    annotated, and re-analysing it would draw a second line over the first.
+    Rows start as status='pending', exactly like a local capture, so Unity's
+    placement flow (poll pending -> raycast -> POST position) is unchanged.
+    """
+    from flask import jsonify
+
+    if CLOUD_TOKEN and not _token_ok():
+        return jsonify({'error': 'invalid token'}), 403
+
+    group = (request.form.get('capture_group')
+             or f"grp_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{os.getpid()}")
+
+    fields = []
+    if 'image' in request.files and request.files['image'].filename:
+        fields.append(('image', 'rgb'))
+    if 'thermal' in request.files and request.files['thermal'].filename:
+        fields.append(('thermal', 'thermal'))
+    for i in range(1, 9):
+        key = f'image_{i}'
+        if key in request.files and request.files[key].filename:
+            fields.append((key, 'rgb'))
+    if not fields:
+        return jsonify({'error': 'No image received'}), 400
+
+    os.makedirs('uploads', exist_ok=True)
+    saved = []
+    for field, cam_type in fields:
+        item = request.files[field]
+        try:
+            meta = json.loads(request.form.get(f'meta_{field}') or '{}')
+        except Exception:
+            meta = {}
+
+        ext = os.path.splitext(item.filename or '')[1].lower()
+        if ext not in ('.jpg', '.jpeg', '.png', '.webp'):
+            ext = '.jpg'
+        filename = (f"capture_{cam_type}_"
+                    f"{datetime.now().strftime('%Y%m%d_%H%M%S')}{ext}")
+        img_path = f'uploads/{filename}'
+        item.save(img_path)              # stored verbatim: already annotated
+
+        level = int(meta.get('level') or 0)
+        area = int(meta.get('area') or 0)
+        try:
+            conn = get_db()
+            cur = conn.execute(
+                "INSERT INTO cracks (image_path, crack_level, crack_area, crack_width, timestamp,"
+                "                      status, camera_type, capture_group, confidence)"
+                " VALUES (?,?,?,?,?,'pending',?,?,?)",
+                (img_path, level, area, round(float(meta.get('width') or 0.0), 1),
+                 datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                 meta.get('camera_type') or cam_type, group, None))
+            conn.commit()
+            record_id = cur.lastrowid
+            conn.close()
+        except Exception as e:
+            print(f"cloud_ingest DB error: {e}")
+            return jsonify({'error': str(e)}), 500
+
+        emit_saved_crack(record_id, level, area, img_path, cam_type)
+        saved.append({'id': record_id, 'camera_type': cam_type,
+                      'image_path': img_path,
+                      'cracks': int(meta.get('cracks') or 0),
+                      'level': level})
+
+    return jsonify({
+        'success': True,
+        'capture_group': group,
+        'saved': saved,
+        'id': saved[0]['id'],
+        'image_path': saved[0]['image_path'],
+        'level': saved[0]['level'],
         'placement': 'pending',
     })
 
@@ -3107,7 +3499,7 @@ def retrain_model():
             epochs=10,
             imgsz=640,
             batch=4,
-            device=0,
+            device=_infer_device(),
             workers=0,
             exist_ok=True,
             verbose=False,

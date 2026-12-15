@@ -1,0 +1,19 @@
+# CPU-only build for the deployed copy.
+# torch is installed from the CPU wheel index on purpose: the stock PyPI wheel
+# drags ~2 GB of CUDA runtime that a CPU host can never use (and that the free
+# RAM budget cannot hold).
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+flask>=3.1.0
+flask-sock>=0.7.0
+gunicorn>=21.2.0
+opencv-python-headless>=4.8.0
+numpy>=1.24.0
+Pillow>=10.0.0
+scikit-image>=0.22
+requests>=2.31
+
+torch==2.6.0
+torchvision==0.21.0
+ultralytics>=8.0.200
+inference-sdk>=0.9.0
