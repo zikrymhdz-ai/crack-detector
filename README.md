@@ -84,20 +84,6 @@ to run on the device.
   with confirm / under-repair / repaired actions.
 * **Server** – LAN address of the PC, connection test, model + version info.
 
-Build and run instructions: [`mobile/README.md`](mobile/README.md).
-
-<p>
-<img src="docs/screenshots/scan-result.png" width="250" alt="Scan result with brick wall detected" />
-<img src="docs/screenshots/history.png" width="250" alt="Inspection history" />
-<img src="docs/screenshots/server.png" width="250" alt="Server settings" />
-</p>
-
-```
-cd mobile && npm install
-npx cap sync android
-cd android && .\gradlew.bat assembleDebug    # needs JDK 23 + Android SDK
-```
-
 ### Mobile API
 
 | Route | Method | Purpose |
