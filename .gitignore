@@ -19,6 +19,8 @@ uploads/
 *.db
 *.db.*
 *.sqlite3
+# Local pointer to the deployed copy (see DEPLOY.md); machine-specific.
+cloud_url.txt
 
 # ── Local evaluation scratch ──────────────────────────────────────
 .eval_cache/

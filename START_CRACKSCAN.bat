@@ -12,6 +12,13 @@ REM  source by setting CAMERA_SOURCE before running this file, e.g.
 REM      set CAMERA_SOURCE=0            (local device index 0)
 REM      set CAMERA_SOURCE=himicro      (HiMicro RTSP, as before)
 REM      set CAMERA_SOURCE=rtsp://...   (any stream URL)
+REM
+REM  CLOUD MIRROR (optional): each capture is also copied to the deployed copy,
+REM  so a headset on a DIFFERENT Wi-Fi can fetch the picture. Set both:
+REM      set CRACK_CLOUD_URL=https://your-app.onrender.com
+REM      set CRACK_CLOUD_TOKEN=<token from the Render dashboard>
+REM  or put the URL alone on the first line of cloud_url.txt. See DEPLOY.md.
+REM  Leave both unset to keep captures local only (the default).
 REM ────────────────────────────────────────────────────────────────
 setlocal
 
@@ -35,6 +42,7 @@ if "%ARUCO_MARKER_SIZE_CM%"=="" (
 )
 
 echo [setup] camera              = auto-detect (CAMERA_SOURCE pins it)
+if not "%CRACK_CLOUD_URL%"=="" echo [setup] cloud mirror        = %CRACK_CLOUD_URL%
 echo [setup] ARUCO_MARKER_SIZE_CM = %ARUCO_MARKER_SIZE_CM%
 echo [setup] starting app.py ...
 echo.
