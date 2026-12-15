@@ -885,19 +885,20 @@ def _draw_wall_tag(img, prof, where='bottom'):
                 (90, 220, 255), 1, cv2.LINE_AA)
 
 
-def _draw_results(overlay, results, sev_color):
-    """Draw measured crack(s): centerline skeleton pixels directly (1-2 px) on
-    the SAME original-size image the mask was built on, so the line hugs every
-    bend and branch of the crack. Contour is only a fallback."""
+def _draw_results(overlay, results, sev_color, mask=None):
+    """Draw measured crack(s): thick skeleton centerline (3 px) that follows
+    the exact crack path. If mask is provided, draws the thick skeleton only.
+    Contour is only a fallback."""
     for skel, contour, length, width, conf in results:
         if skel is not None and cv2.countNonZero(skel) > 0:
-            halo = cv2.dilate(skel, np.ones((3, 3), np.uint8), iterations=1)
-            overlay[halo > 0] = (255, 255, 255)
-            overlay[skel > 0] = sev_color
+            # Draw thick skeleton (3 px) with white halo for visibility
+            thick_skel = cv2.dilate(skel, np.ones((3, 3), np.uint8), iterations=1)
+            overlay[thick_skel > 0] = (255, 255, 255)  # white halo
+            overlay[skel > 0] = sev_color  # colored center
         elif contour is not None:
             line = contour.astype(np.int32).reshape((-1, 1, 2))
-            cv2.polylines(overlay, [line], False, (255, 255, 255), 1, cv2.LINE_AA)
-            cv2.polylines(overlay, [line], False, sev_color, 1, cv2.LINE_AA)
+            cv2.polylines(overlay, [line], False, (255, 255, 255), 3, cv2.LINE_AA)
+            cv2.polylines(overlay, [line], False, sev_color, 2, cv2.LINE_AA)
 
 def _detect_static(frame, tiled=True):
     """Detect on still frames/video.
@@ -1917,7 +1918,7 @@ def analyze_frame(frame, tiled=True):
     else:
         level = 3; status = "SEVERE — Immediate action required"
 
-    # ── VISUALIZATION — the actual crack pixels (skeleton), never a box ──
+    # ── VISUALIZATION — thick skeleton centerline ──
     overlay = original.copy()
     sev_color = SEVERITY_COLORS.get(level, (255, 0, 200))
     _draw_results(overlay, res, sev_color)
