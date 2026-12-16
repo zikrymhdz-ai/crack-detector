@@ -3,15 +3,12 @@ REM ─────────────────────────�
 REM  One-click startup for the CrackScan backend.
 REM
 REM  1. Kills any server already holding port 5000
-REM  2. Starts app.py (auto-detected camera) + marker size
+REM  2. Starts app.py (HiMicro camera only) + marker size
 REM  3. Verifies /live_stats came up and prints which camera is live
 REM
-REM  The live camera is AUTO-DETECTED: the first local camera that returns a frame,
-REM  falling back to the HiMicro RTSP device configured in app.py. Pin a specific
-REM  source by setting CAMERA_SOURCE before running this file, e.g.
-REM      set CAMERA_SOURCE=0            (local device index 0)
-REM      set CAMERA_SOURCE=himicro      (HiMicro RTSP, as before)
-REM      set CAMERA_SOURCE=rtsp://...   (any stream URL)
+REM  The live camera is HARDWIRED to the HiMicro thermal rig configured in app.py
+REM  (RGB = RTSP channel 101, thermal = RTSP channel 201). There is no webcam
+REM  auto-detect and no CAMERA_SOURCE override any more.
 REM
 REM  CLOUD MIRROR (optional): each capture is also copied to the deployed copy,
 REM  so a headset on a DIFFERENT Wi-Fi can fetch the picture. Set both:
@@ -41,7 +38,7 @@ if "%ARUCO_MARKER_SIZE_CM%"=="" (
     )
 )
 
-echo [setup] camera              = auto-detect (CAMERA_SOURCE pins it)
+echo [setup] camera              = HiMicro RTSP only (hardwired in app.py)
 if not "%CRACK_CLOUD_URL%"=="" echo [setup] cloud mirror        = %CRACK_CLOUD_URL%
 echo [setup] ARUCO_MARKER_SIZE_CM = %ARUCO_MARKER_SIZE_CM%
 echo [setup] starting app.py ...

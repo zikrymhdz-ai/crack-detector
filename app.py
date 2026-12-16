@@ -52,6 +52,7 @@ WS_CLIENTS = set()
 
 
 @sock.route('/ws')
+# WebSocket handler for Unity VR digital twin - pushes crack events to all connected clients
 def crack_ws(ws):
     """Accept a Unity twin WebSocket. We only push new_crack events to the
     client, so this handler just keeps the connection alive until it drops."""
@@ -69,6 +70,7 @@ def crack_ws(ws):
         print(f"[WS] client disconnected ({len(WS_CLIENTS)} remaining)")
 
 
+# sends a new-crack JSON envelope to every connected WebSocket client
 def broadcast_new_crack(payload):
     """Send {'event':'new_crack','data': payload} to every live Unity client."""
     if not WS_CLIENTS:
@@ -128,6 +130,7 @@ client = InferenceHTTPClient(
 )
 
 
+# fallback Roboflow cloud detection when local YOLO is unavailable
 def roboflow_predict(frame):
     """Run inference via Roboflow workflow, return (boxes, confs, masks). Extracts polygon masks when available."""
     try:
@@ -177,6 +180,7 @@ INFER_CONF = 0.15   # 2026-12: retrained weights on real masonry need 0.15 to ke
 INFER_IOU = 0.50
 TILE_SIZE = 640   # static images are inferred as 640px tiles (20% overlap)
 
+# runs the YOLOv8s-seg crack model on a single frame, returns (boxes, confs, masks)
 def predict(frame, augment=False, imgsz=640):
     """Run YOLO segmentation locally, return (boxes, confs, masks, combined_mask).
 
@@ -243,6 +247,7 @@ CRACK_DEVICE_ENV = os.environ.get('CRACK_DEVICE', 'cpu').strip() or 'cpu'
 _DEVICE_CACHE = {'value': None}
 
 
+# picks inference device (CPU default via CRACK_DEVICE env var)
 def _infer_device():
     """Resolve the ultralytics ``device=`` value once, defensively."""
     if _DEVICE_CACHE['value'] is not None:
@@ -264,6 +269,7 @@ def _infer_device():
     return dev
 
 
+# single YOLO forward pass with optional test-time augmentation
 def _run_model_once(net, frame, imgsz, augment=False):
     try:
         return net(frame, conf=INFER_CONF, iou=INFER_IOU, imgsz=imgsz,
@@ -280,6 +286,7 @@ def _run_model_once(net, frame, imgsz, augment=False):
                        device='cpu', retina_masks=True)[0]
         raise
 
+# chooses largest tile-friendly imgsz (max 1024) for an image size
 def _infer_imgsz_for_image(H, W):
     """Largest tile-friendly imgsz for a full-frame pass (max 1024)."""
     longest = int(max(H, W))
@@ -287,6 +294,7 @@ def _infer_imgsz_for_image(H, W):
         return 640
     return min(1024, ((longest + 31) // 32) * 32)
 
+# resizes model letterboxed mask back to original image dimensions
 def _resize_mask_to_original(mask_raster, W, H):
     """YOLO raster mask (letterboxed canvas) -> binary mask at original (W,H)."""
     m = np.asarray(mask_raster)
@@ -308,6 +316,7 @@ def _resize_mask_to_original(mask_raster, W, H):
     res = cv2.resize(crop, (W, H), interpolation=cv2.INTER_NEAREST)
     return ((res > 0.5).astype(np.uint8) * 255)
 
+# unions all predicted segment masks into one binary mask at frame size
 def _combined_mask_from_result(result, W, H):
     """Union EVERY predicted segment mask into ONE binary mask at (W,H).
 
@@ -334,6 +343,7 @@ def _combined_mask_from_result(result, W, H):
             pass
     return combined
 
+# computes weighted skeleton length (straight=1.0, diagonal=sqrt2) including branches
 def _skeleton_length(skel):
     """Weighted skeleton length in pixels.
 
@@ -353,6 +363,7 @@ def _skeleton_length(skel):
     diagonal += float(np.sum(s[1:, :-1] & s[:-1, 1:]))         # diagon. down-left
     return diagonal * np.sqrt(2.0) + straight
 
+# erases long straight thin runs (mortar joints / tile edges), keeps thick cracks
 def _remove_straight_lines(mask, gray=None):
     """Erase long straight THIN runs at ANY angle (mortar joints, tile edges).
 
@@ -465,11 +476,13 @@ MASONRY_MAX_PITCH_MAD = 0.35  # joint spacing regularity (MAD / median)
 MASONRY_MAX_JOINT_FRAC = 2.6  # a single joint spans at most this many pitches
 
 
+# returns an elliptical structuring element of given pixel size
 def _ellipse_kernel(px):
     px = int(max(3, px)) | 1
     return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (px, px))
 
 
+# estimates mid-scale local background brightness per pixel
 def _local_background(gray):
     """Brightness of the WALL AROUND each pixel, with cracks filled in.
 
@@ -490,6 +503,7 @@ def _local_background(gray):
     return cv2.morphologyEx(g, cv2.MORPH_CLOSE, _ellipse_kernel(k))
 
 
+# binary mask of pixels clearly darker than surrounding wall (crack candidates)
 def _dark_stroke_mask(gray):
     """Binary mask of pixels that are clearly darker than the wall around them.
 
@@ -514,6 +528,7 @@ def _dark_stroke_mask(gray):
     return (((rel | strong | glob) & not_bright).astype(np.uint8)) * 255
 
 
+# computes per-pixel stroke normal vectors using structure tensor
 def _skeleton_normals(skel, sigma=2.0, win=4.0):
     """Unit vectors ACROSS the stroke at every pixel of a 1-px skeleton.
 
@@ -536,6 +551,7 @@ def _skeleton_normals(skel, sigma=2.0, win=4.0):
     return np.cos(theta), np.sin(theta)
 
 
+# measures how much brighter the two wall flanks are than the crack centreline
 def _ridge_contrast(comp, skel, gray):
     """How much BRIGHTER the wall is on both sides of this stroke.
 
@@ -589,6 +605,7 @@ def _ridge_contrast(comp, skel, gray):
     return float(np.median(best)), float((best > 6.0).mean()), float(np.median(asym))
 
 
+# detects brick/mortar grid (two straight edge families) from a grayscale wall
 def _masonry_profile(gray):
     """Detect a brick / block wall and describe its mortar grid.
 
@@ -713,6 +730,7 @@ def _masonry_profile(gray):
     return prof
 
 
+# geometry metrics (length, width, bbox, fill) for a skeleton line
 def _line_geometry(skel):
     """Principal orientation + straightness (span / path length) of a skeleton."""
     if skel is None:
@@ -733,6 +751,7 @@ def _line_geometry(skel):
     return ang, straight
 
 
+# tests whether a skeleton line is a straight mortar joint (axis-aligned, short)
 def _is_mortar_joint(skel, length, prof):
     """True when this stroke alone looks like a mortar joint (straight + aligned).
 
@@ -762,6 +781,7 @@ def _is_mortar_joint(skel, length, prof):
     return True
 
 
+# drops candidate components that are pure mortar joints
 def _reject_mortar_joints(candidates, prof):
     """Remove mortar joints from a set of candidate cracks on a masonry wall.
 
@@ -805,6 +825,7 @@ def _reject_mortar_joints(candidates, prof):
     return [c for c, is_joint in zip(candidates, jointish) if not is_joint]
 
 
+# cuts mortar-grid pixels out of a stroke and re-measures the longest remaining run
 def _trim_mortar_pixels(candidates, prof, min_len=30.0):
     """Cut the mortar-grid pixels out of each stroke and re-measure what is left.
 
@@ -851,6 +872,7 @@ def _trim_mortar_pixels(candidates, prof, min_len=30.0):
         out.append((run, contour, round(float(new_len), 1), width, conf))
     return out
 
+# draws BRICK / MASONRY WALL tag bar on the annotated image
 def _draw_wall_tag(img, prof, where='bottom'):
     """Small caption naming the masonry the scan is standing in front of.
 
@@ -885,6 +907,7 @@ def _draw_wall_tag(img, prof, where='bottom'):
                 (90, 220, 255), 1, cv2.LINE_AA)
 
 
+# draws thick (3 px) skeleton centerline with white halo, contour fallback
 def _draw_results(overlay, results, sev_color, mask=None):
     """Draw measured crack(s): thick skeleton centerline (3 px) that follows
     the exact crack path. If mask is provided, draws the thick skeleton only.
@@ -900,6 +923,7 @@ def _draw_results(overlay, results, sev_color, mask=None):
             cv2.polylines(overlay, [line], False, (255, 255, 255), 3, cv2.LINE_AA)
             cv2.polylines(overlay, [line], False, sev_color, 2, cv2.LINE_AA)
 
+# tiled (640px, 20% overlap) detection for still images; unions masks across tiles
 def _detect_static(frame, tiled=True):
     """Detect on still frames/video.
 
@@ -961,6 +985,7 @@ SEVERITY_COLORS = {
     3: (0, 0, 255),     # Severe - red
 }
 
+# returns True if a polygon is a rectangle or fills most of its bbox (not a crack)
 def _is_rectangular_mask(poly, eps=0.02):
     """True if polygon is essentially a rectangle/box, OR a blob that fills most of its bounding box —
     either way it isn't a thin crack shape and should never be drawn/used directly."""
@@ -992,6 +1017,7 @@ def _is_rectangular_mask(poly, eps=0.02):
         return True
 
 
+# deprecated all-or-nothing brick-wall veto (always returns False now)
 def _looks_like_brick_wall(components, min_count=6):
     """Deprecated: the all-or-nothing "this looks like a brick wall, report NO
     cracks" veto that used to live here threw away every real crack on a masonry
@@ -1009,6 +1035,7 @@ def _looks_like_brick_wall(components, min_count=6):
     return False
 
 
+# measures crack components from union mask: skeleton, length, width, gates
 def measure_combined_mask(mask, conf=1.0, frame=None, masonry=None, debug=None):
     """Measure crack(s) from a single union mask.
 
@@ -1144,6 +1171,7 @@ def measure_combined_mask(mask, conf=1.0, frame=None, masonry=None, debug=None):
     candidates.sort(key=lambda t: t[2], reverse=True)
     return candidates
 
+# Zhang-Suen thinning to a 1-px skeleton that exactly follows crack centerline
 def _skeletonize(bin_img):
     """Zhang-Suen thinning — returns 1-px skeleton that exactly follows crack centerline."""
     try:
@@ -1163,6 +1191,7 @@ def _skeletonize(bin_img):
                 break
         return skel
 
+# walks a skeleton and returns ordered polyline points without branching
 def _order_skeleton_points(skel):
     """Walk the 1-px skeleton and return an ordered (N,1,2) polyline that follows the crack without branching."""
     pts_y, pts_x = np.where(skel > 0)
@@ -1206,6 +1235,7 @@ def _order_skeleton_points(skel):
     arr = np.array(ordered, dtype=np.int32).reshape((-1, 1, 2))
     return arr
 
+# measures crack length + width for a specific image region with mask polygon
 def process_crack_region(frame, x1, y1, x2, y2, mask_polygon=None):
     """Measure crack length + width.
 
@@ -1303,6 +1333,7 @@ def process_crack_region(frame, x1, y1, x2, y2, mask_polygon=None):
     return offset, round(float(length), 1), round(float(width), 1), False
 
 
+# extracts a polyline from a connected component with min length filter
 def _line_from_component(comp, offset_x, offset_y, min_len):
     """Skeletonize one component into an ordered centerline in frame coords.
 
@@ -1342,6 +1373,7 @@ def _line_from_component(comp, offset_x, offset_y, min_len):
     return line.astype(np.int32), length, width, area
 
 
+# extracts crack lines (boxes + skeleton polylines) from AI detection output
 def extract_crack_lines(frame, ai_boxes, ai_confs, ai_masks):
     """Produce ONE continuous end-to-end centerline per crack.
 
@@ -1538,6 +1570,7 @@ ROOM_WALL_EXTENT = 3.0
 ROOM_Y_MIN, ROOM_Y_MAX = 0.4, 3.4
 
 
+# returns the PC LAN IP address used for image URLs
 def _lan_ip():
     """Best-effort LAN IP of this PC (the VR headset reaches the server through it)."""
     try:
@@ -1550,6 +1583,7 @@ def _lan_ip():
         return None
 
 
+# returns the base URL (http://<lan-ip>:5000) for absolute image links
 def _image_base():
     """Base URL for crack images that the VR headset can actually reach.
 
@@ -1603,6 +1637,7 @@ _LOCAL_ONLY_PREFIXES = (
 _TOKEN_ROUTES = ('/delete_all', '/delete_selected', '/retrain', '/feedback')
 
 
+# reads the bearer/auth token from the current request
 def _supplied_token():
     try:
         if request.form:
@@ -1616,6 +1651,7 @@ def _supplied_token():
             or '')
 
 
+# validates the supplied token against the configured server token
 def _token_ok():
     """True when the request may run a destructive/costly route.
 
@@ -1628,6 +1664,7 @@ def _token_ok():
 
 
 @app.before_request
+# checks whether cloud forwarding (CRACK_CLOUD_URL) is enabled
 def _cloud_guard():
     """Refuse camera/live routes on a deployed copy that has no camera."""
     if not CLOUD_MODE:
@@ -1644,6 +1681,7 @@ def _cloud_guard():
     return None
 
 
+# returns the cloud mirror URL from CRACK_CLOUD_URL env var
 def _cloud_url():
     """Deployed server base URL, or None when forwarding is not configured."""
     raw = os.environ.get('CRACK_CLOUD_URL', '').strip()
@@ -1664,6 +1702,7 @@ def _cloud_url():
 _CLOUD_WARNED = {'value': False}
 
 
+# forwards a saved crack result JSON to the cloud mirror endpoint
 def _cloud_forward(saved):
     """Copy freshly analysed captures to the deployed server (fire and forget).
 
@@ -1737,6 +1776,7 @@ def _cloud_forward(saved):
         print(f'[cloud] could not start forwarder: {e}')
 
 
+# encodes an image file as a data:image/jpeg base64 URI
 def _image_base64(image_path):
     """Return a data URI ('data:image/png;base64,...') for a saved crack photo so Unity
     can display the actual picture directly from the WS payload (no URL fetch needed on
@@ -1757,11 +1797,13 @@ def _image_base64(image_path):
         print(f"image_base64 error: {e}")
         return ''
 
+# opens a SQLite connection to crack_data.db
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
+# creates the cracks table and indexes if they do not exist
 def init_db():
     conn = get_db()
     conn.execute('''
@@ -1857,6 +1899,7 @@ def init_db():
 init_db()
 
 @app.after_request
+# adds CORS headers to a Flask response
 def _add_cors_headers(response):
     """Permit the Unity VR app (and any browser) to read the API.
 
@@ -1876,6 +1919,7 @@ IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.bmp', '.webp'}
 VIDEO_EXTS = {'.mp4', '.mov', '.avi', '.mkv', '.webm', '.3gp'}
 MAX_VIDEO_SAMPLE_FRAMES = 32  # denser sampling so brief crack frames aren't skipped; keeps uploads fast
 
+# core detection + visualization for one frame: AI mask, measurement, skeleton drawing
 def analyze_frame(frame, tiled=True):
     """Core detection + visualization for a single frame.
 
@@ -1935,6 +1979,7 @@ def analyze_frame(frame, tiled=True):
 
 
 
+# analyzes an uploaded still image file (keeps alpha channel)
 def analyze_image(img_path):
     """Analyse an uploaded still, keeping any alpha channel.
 
@@ -1975,6 +2020,7 @@ def analyze_image(img_path):
     return overlay, level, length, width, status, cracks
 
 
+# samples video frames and keeps the worst (most severe) crack result
 def analyze_video(video_path):
     """Sample frames across the video, run detection on each, keep the worst (most severe) result."""
     cap = cv2.VideoCapture(video_path)
@@ -2026,11 +2072,13 @@ def analyze_video(video_path):
 # ─────────────────────────────────────────────
 
 @app.route('/uploads/<filename>')
+# serves a file from the /uploads folder
 def uploaded_file(filename):
     return send_from_directory('uploads', filename)
 
 
 @app.route('/', methods=['GET', 'POST'])
+# main web page (GET/POST upload + scan result)
 def index():
     if request.method == 'POST':
         os.makedirs('uploads', exist_ok=True)
@@ -2122,6 +2170,7 @@ def index():
 
 
 @app.route('/live')
+# live camera page
 def live():
     return render_template('live.html', ai_ready=AI_READY, model_name=MODEL_NAME)
 
@@ -2132,6 +2181,7 @@ def live():
 # it into the same `cracks` table used by index/history.
 # ─────────────────────────────────────────────
 @app.route('/save_capture', methods=['POST'])
+# saves a captured live frame into /uploads and inserts into cracks table
 def save_capture():
     """Save one Capture as one or two history rows: one RGB and one thermal.
 
@@ -2243,6 +2293,7 @@ def save_capture():
 
 # ─────────────────────────────────────────────
 @app.route('/api/cloud/ingest', methods=['POST'])
+# cloud ingestion endpoint (inert unless CRACK_CLOUD_URL set)
 def cloud_ingest():
     """Accept an already-analysed capture from the PC that owns the camera.
 
@@ -2326,6 +2377,7 @@ def cloud_ingest():
 
 # ─────────────────────────────────────────────
 @app.route('/vr_scan', methods=['POST'])
+# VR scan endpoint - analyzes an image and returns crack geometry for the twin
 def vr_scan():
     from flask import jsonify
     import re
@@ -2386,20 +2438,13 @@ HIMICRO_THERMAL_URL = f'rtsp://{HIMICRO_USER}:{HIMICRO_PASS}@{HIMICRO_IP}:554/St
 HIMICRO_RGB_SUB_URL = f'rtsp://{HIMICRO_USER}:{HIMICRO_PASS}@{HIMICRO_IP}:554/Streaming/Channels/102'
 
 # ── CAMERA SOURCE ────────────────────────────────────────────────
-# The live feed is NOT hardwired to the HiMicro any more. It auto-detects whatever
-# camera is actually connected (laptop webcam, USB camera, or the RTSP rig camera):
+# HARDWIRED TO THE HIKMICRO THERMAL CAMERA ONLY.
 #
-#   1. CAMERA_SOURCE / CRACK_CAMERA, when set:
-#        "0".."9"                        a local device index
-#        "himicro"                       the RTSP rig camera defined above
-#        "auto"                          force detection
-#        rtsp://…  http://…  file path   that exact source
-#   2. AUTO-DETECT: the first local device (0..4) that returns a real frame.
-#   3. The HiMicro RTSP stream, if no local camera answered.
+#   RGB     -> HIMICRO_RGB_URL      (RTSP channel 101)
+#   Thermal -> HIMICRO_THERMAL_URL  (RTSP channel 201)
 #
-# THERMAL_SOURCE does the same for the thermal channel ("none" disables it). A plain
-# webcam has no thermal sensor, so the thermal routes answer 503 instead of showing a
-# black frame, and /live_stats reports thermal_available: false.
+# There is no webcam auto-detect and no CAMERA_SOURCE / THERMAL_SOURCE override any
+# more: the app always talks to the HiMicro rig on the LAN, never to a laptop camera.
 
 # Thermal readout: the RTSP thermal stream (channel 201) is a rendered pseudo-color
 # palette, NOT radiometric °C. Pixel intensity is mapped linearly across this range —
@@ -2418,128 +2463,34 @@ _himicro = {'rgb': None, 'rgb_annotated': None,
 import threading as _th
 _himicro['lock'] = _th.Lock()
 
-# ── live source resolution (auto-detect) ────────────────────────
-# Resolved once per process and then cached: probing opens the device, and opening a
-# camera that the live capture already owns would stall the stream, so re-probing on a
-# timer is deliberately not done. Set CAMERA_SOURCE to pin a specific source instead.
-_LIVE_SOURCE = {'value': None, 'lock': _th.Lock()}
-_HIMICRO_LABELS = ('himicro', 'ip', 'rtsp', 'rig')
+# ── live source resolution (HiMicro only) ───────────────────────
+# No detection, no probing, no environment overrides: every caller gets the HiMicro
+# RTSP URL. `force` is kept for call-site compatibility and does nothing.
 
 
-def _camera_env(*names):
-    for name in names:
-        value = (os.environ.get(name) or '').strip()
-        if value:
-            return value
-    return ''
-
-
-def _as_source(value):
-    """'2' -> 2 (a local device index); anything else stays a string."""
-    return int(value) if value.isdigit() else value
-
-
-def _probe_index(index):
-    """True when local camera `index` opens and hands back a real frame."""
-    backends = ((cv2.CAP_ANY, cv2.CAP_DSHOW, cv2.CAP_MSMF)
-                if os.name == 'nt' else (cv2.CAP_ANY,))
-    for backend in backends:
-        cap = None
-        try:
-            cap = cv2.VideoCapture(index, backend)
-            if not cap.isOpened():
-                continue
-            # A webcam needs a moment after open() before it produces frames.
-            for _ in range(6):
-                ok, frame = cap.read()
-                if ok and frame is not None:
-                    return True
-                time.sleep(0.05)
-        except Exception:
-            pass
-        finally:
-            try:
-                if cap is not None:
-                    cap.release()
-            except Exception:
-                pass
-    return False
-
-
-def _detect_local_camera():
-    """Index of the first working local camera, or None when there is none."""
-    for index in range(5):
-        if _probe_index(index):
-            print(f"[camera] auto-detected local camera index {index}")
-            return index
-    return None
-
-
-def _local_or_himicro():
-    """Detected local camera, else the HiMicro RTSP stream.
-
-    Note: index 0 is falsy, so this must never be written as
-    `_detect_local_camera() or HIMICRO_RGB_URL` - that would always pick the RTSP
-    stream on a machine whose only camera is device 0.
-    """
-    index = _detect_local_camera()
-    return HIMICRO_RGB_URL if index is None else index
-
-
+# returns the live RGB source - always the HiMicro channel 101
 def resolve_live_source(force=False):
-    """Source the LIVE feed should open: a device index (int) or a URL (str)."""
-    with _LIVE_SOURCE['lock']:
-        if not force and _LIVE_SOURCE['value'] is not None:
-            return _LIVE_SOURCE['value']
-
-    raw = _camera_env('CAMERA_SOURCE', 'CRACK_CAMERA')
-    low = raw.lower()
-
-    if raw and low in _HIMICRO_LABELS:
-        value = HIMICRO_RGB_URL
-    elif raw and low in ('auto', 'detect', 'webcam', 'usb', 'default'):
-        value = _local_or_himicro()
-    elif raw:
-        value = _as_source(raw)
-    else:
-        value = _local_or_himicro()
-
-    with _LIVE_SOURCE['lock']:
-        if _LIVE_SOURCE['value'] != value:
-            print(f"[camera] live source -> {value}")
-        _LIVE_SOURCE['value'] = value
-    return value
+    """Source the LIVE feed opens: the HiMicro RGB RTSP stream (channel 101)."""
+    return HIMICRO_RGB_URL
 
 
+# returns a human-readable name for the current camera source
 def camera_source_name(source=None):
-    """Short label for /live_stats: 'himicro', 'local:0', or the raw URL."""
-    src = resolve_live_source() if source is None else source
-    if src == HIMICRO_RGB_URL:
-        return 'himicro'
-    if isinstance(src, int):
-        return f'local:{src}'
-    return str(src)
+    """Always 'himicro' - the app only talks to the HiMicro camera."""
+    return 'himicro'
 
 
+# returns the thermal source - always the HiMicro channel 201
 def resolve_thermal_source():
-    """Thermal source, or None when the active camera has no thermal channel."""
-    raw = _camera_env('THERMAL_SOURCE')
-    if raw:
-        low = raw.lower()
-        if low in ('none', 'off', 'no', 'false'):
-            return None
-        if low in _HIMICRO_LABELS:
-            return HIMICRO_THERMAL_URL
-        return _as_source(raw)
-    # Auto: the HiMicro thermal channel only makes sense when the live feed is the
-    # HiMicro itself - a laptop webcam has no thermal sensor at all.
-    return HIMICRO_THERMAL_URL if camera_source_name() == 'himicro' else None
+    """Thermal source: the HiMicro thermal RTSP stream (channel 201)."""
+    return HIMICRO_THERMAL_URL
 
+# thread-safe class that always holds the most recent camera frame
 class _FreshCapture:
     """Background reader that always keeps ONLY the newest frame.
 
-    `source` is anything cv2.VideoCapture accepts: a local device index (int) for a
-    USB / laptop camera, or a URL for the RTSP rig camera.
+    `source` is an RTSP URL for the HiMicro camera (RGB channel 101 or thermal
+    channel 201).
 
     cv2.VideoCapture.read() hands back the OLDEST queued frame. When the consumer
     is slower than the camera (AI inference, JPEG encode), the queue fills up and
@@ -2602,6 +2553,7 @@ class _FreshCapture:
     def release(self):
         self._stop = True
 
+# background worker thread that grabs HiMicro thermal frames
 def _himicro_worker():
     # RGB stream only — one session per stream (thermal MJPEG owns 201).
     # Video relay and AI inference are decoupled: the JPEG for the stream is published
@@ -2697,11 +2649,13 @@ def _himicro_worker():
             time.sleep(2)
         time.sleep(0.02)
 
+# starts the HiMicro worker thread if not already running
 def ensure_himicro():
     if not _himicro['started']:
         _himicro['started'] = True
         _th.Thread(target=_himicro_worker, daemon=True).start()
 
+# blocks until HiMicro camera is ready or timeout
 def _himicro_wait(seconds=10):
     ensure_himicro()
     end = time.time() + seconds
@@ -2713,6 +2667,7 @@ def _himicro_wait(seconds=10):
     return False
 
 @app.route('/vr_frame', methods=['GET'])
+# serves the latest VR RGB frame (JPEG)
 def vr_frame():
     from flask import jsonify
     import base64
@@ -2727,6 +2682,7 @@ def vr_frame():
                     'width': w, 'height': h})
 
 @app.route('/vr_rgb_frame', methods=['GET'])
+# alias for vr_frame - latest RGB frame
 def vr_rgb_frame():
     from flask import Response
     ensure_himicro()
@@ -2737,6 +2693,7 @@ def vr_rgb_frame():
     return Response(img, mimetype='image/jpeg')
 
 @app.route('/vr_thermal_frame', methods=['GET'])
+# serves the latest VR thermal frame (JPEG)
 def vr_thermal_frame():
     from flask import Response
     # On-demand snapshot (no persistent session - the thermal MJPEG endpoint owns that stream)
@@ -2757,6 +2714,7 @@ def vr_thermal_frame():
     except Exception:
         return Response(b'', status=503, mimetype='image/jpeg')
 
+# draws a center crosshair on a frame, optionally with temperature
 def _center_crosshair(frame, arm=22, show_temp=True):
     """Draw a short centered '+' marker + temperature readout on a frame (returns a copy).
 
@@ -2787,6 +2745,7 @@ def _center_crosshair(frame, arm=22, show_temp=True):
     return out
 
 
+# returns temperature at the center pixel of a thermal frame
 def _thermal_center_temp(frame):
     """Estimate °C at the frame center from palette intensity (see HIMICRO_THERMAL_* constants)."""
     try:
@@ -2800,6 +2759,7 @@ def _thermal_center_temp(frame):
         return None
 
 
+# returns min/max temperature in a thermal frame
 def _thermal_minmax_temp(frame):
     """Estimate min/max °C across the whole frame from palette intensity."""
     try:
@@ -2816,6 +2776,7 @@ def _thermal_minmax_temp(frame):
 
 
 @app.route('/vr_thermal_temp')
+# VR thermal temperature endpoint (center + min/max)
 def vr_thermal_temp():
     from flask import jsonify
     src = resolve_thermal_source()
@@ -2837,6 +2798,7 @@ def vr_thermal_temp():
         return jsonify({'error': 'thermal offline'}), 503
 
 
+# MJPEG stream generator with optional resize, crop, crosshair
 def _mjpeg_gen(source, out_size=None, crop_720=False, crosshair=False):
     """Raw frame relay (no AI) - smooth video, limited only by camera fps."""
     cap = _FreshCapture(source)
@@ -2864,6 +2826,7 @@ def _mjpeg_gen(source, out_size=None, crop_720=False, crosshair=False):
             pass
 
 @app.route('/vr_rgb_mjpeg')
+# VR RGB MJPEG video stream
 def vr_rgb_mjpeg():
     from flask import Response
     # Live camera. The HiMicro main stream is downscaled to 1920x1080; a local webcam is
@@ -2874,6 +2837,7 @@ def vr_rgb_mjpeg():
                     mimetype='multipart/x-mixed-replace; boundary=frame')
 
 @app.route('/vr_thermal_mjpeg')
+# VR thermal MJPEG video stream
 def vr_thermal_mjpeg():
     from flask import Response
     # Thermal 1280x720 @ 25fps - center-cropped, raw (never AI-analyzed).
@@ -2885,6 +2849,7 @@ def vr_thermal_mjpeg():
                     mimetype='multipart/x-mixed-replace; boundary=frame')
 
 @app.route('/live_contours')
+# live contour/MJPEG stream for the camera page
 def live_contours():
     from flask import jsonify
     ensure_himicro()
@@ -2904,6 +2869,7 @@ def live_contours():
                     'interval': HIMICRO_ANALYZE_INTERVAL})
 
 @app.route('/vr_scan_image', methods=['POST'])
+# VR scan image endpoint (single image analysis)
 def vr_scan_image():
     from flask import jsonify
     import base64
@@ -2943,6 +2909,7 @@ stats_lock    = threading.Lock()
 camera_instance = None
 camera_lock   = threading.Lock()
 
+# opens and returns the configured camera capture object
 def get_camera():
     global camera_instance
     with camera_lock:
@@ -2950,6 +2917,7 @@ def get_camera():
                 camera_instance = cv2.VideoCapture(resolve_live_source())
             return camera_instance
 
+# releases the camera capture object
 def release_camera():
     global camera_instance
     with camera_lock:
@@ -2966,6 +2934,7 @@ def release_camera():
 _seen_crack_sigs = set()
 _MAX_SEEN_SIGS   = 256
 
+# computes a dedup signature for a crack line (position + orientation)
 def _crack_signature(line):
     pts = np.asarray(line).reshape(-1, 2)
     if pts.shape[0] < 4:
@@ -2975,12 +2944,14 @@ def _crack_signature(line):
     cy, cx = (y0 + y1) / 2.0, (x0 + x1) / 2.0
     return (int(cy) // 48, int(cx) // 48, int((y1 - y0) // 40), int((x1 - x0) // 40))
 
+# returns a stable integer ID from a crack signature
 def _signature_id(sig):
     h = 2166136261  # deterministic FNV-1a fold → stable marker id
     for v in sig:
         h = ((h ^ (abs(v) & 0x7fffffff)) * 16777619) & 0x7fffffff
     return h
 
+# saves a live-frame crack image to /uploads
 def _save_live_crack_image(frame, cid):
     os.makedirs('uploads', exist_ok=True)
     fname = f"live_crack_{cid}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.jpg"
@@ -3003,6 +2974,7 @@ PERSIST_LIVE = os.environ.get('PERSIST_LIVE', '0') not in ('0', 'false', 'False'
 _live_persist_lock = _th.Lock()
 
 
+# writes a live crack record to the cracks table
 def _persist_live_crack(cid, level, length_px, width_px, conf, img_path):
     """Insert one live detection as 'pending'. Returns the new row id, or None."""
     try:
@@ -3025,6 +2997,7 @@ def _persist_live_crack(cid, level, length_px, width_px, conf, img_path):
         return None
 
 
+# decides whether a detected crack is significant enough to emit to VR
 def maybe_emit_new_crack(frame, line, length_px, level, width_px=None, conf=None):
     """Push a newly-seen live crack to the VR app and persist it as 'pending'.
 
@@ -3064,6 +3037,7 @@ def maybe_emit_new_crack(frame, line, length_px, level, width_px=None, conf=None
     except Exception as e:
         print(f"new_crack broadcast error: {e}")
 
+# emits a saved-crack WebSocket event to connected Unity clients
 def emit_saved_crack(record_id, level, area, image_path, camera_type='rgb'):
     """Push a DB-saved crack (website capture / save_capture / vr_scan) to the
     Unity twin, with the exact /api/cracks payload shape so the client's
@@ -3092,6 +3066,7 @@ def emit_saved_crack(record_id, level, area, image_path, camera_type='rgb'):
     except Exception as e:
         print(f"new_crack (capture) emit error: {e}")
 
+# analyzes one live camera frame: measure, draw skeleton, emit crack
 def analyze_frame_live(frame):
     original = frame.copy()
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -3187,6 +3162,7 @@ def analyze_frame_live(frame):
     return out, level, round(total_length), status, crack_count, coverage
 
 
+# MJPEG frame generator loop for the /video_feed route
 def generate_frames():
     cam        = get_camera()
     prev_time  = time.time()
@@ -3211,11 +3187,13 @@ def generate_frames():
 
 
 @app.route('/video_feed')
+# HTTP MJPEG video feed route
 def video_feed():
     from flask import Response
     return Response(generate_frames(), mimetype='multipart/x-mixed-replace; boundary=frame')
 
 @app.route('/live_stats')
+# JSON endpoint returning live camera stats (level, area, fps, ...)
 def live_stats_endpoint():
     from flask import jsonify
     with stats_lock:
@@ -3228,6 +3206,7 @@ def live_stats_endpoint():
     return jsonify(out)
 
 @app.route('/stop_camera', methods=['POST'])
+# stops and releases the running camera
 def stop_camera():
     from flask import jsonify
     release_camera()
@@ -3238,6 +3217,7 @@ def stop_camera():
 # ─────────────────────────────────────────────
 # ANALYZE LIVE FRAME (Browser → Server → AI → Browser)
 # ─────────────────────────────────────────────
+# runs full live analysis on a frame and returns annotated image + stats
 def run_live_analysis(frame):
     """Shared AI pipeline: BGR ndarray -> response dict (same fields as /analyze_live).
     Used by /analyze_live and /vr_scan_image. Crack logic below is unchanged."""
@@ -3365,6 +3345,7 @@ def run_live_analysis(frame):
     }
 
 @app.route('/analyze_live', methods=['POST'])
+# API endpoint: analyze a single live frame
 def analyze_live():
     from flask import jsonify
     import base64, re
@@ -3384,6 +3365,7 @@ def analyze_live():
         return jsonify({'error': str(e)}), 500
 
 @app.route('/feedback', methods=['POST'])
+# saves a user-submitted image + label into feedback_train for retraining
 def submit_feedback():
     from flask import jsonify
     try:
@@ -3404,6 +3386,7 @@ def submit_feedback():
 
 
 @app.route('/retrain', methods=['POST'])
+# fine-tunes the model on feedback_train images and replaces crack_fine.pt
 def retrain_model():
     from flask import jsonify
     import glob, shutil, yaml
@@ -3517,6 +3500,7 @@ def retrain_model():
 
 
 @app.route('/feedback/count')
+# returns the number of feedback training images
 def feedback_count():
     conn = get_db()
     correct = conn.execute("SELECT COUNT(*) FROM feedback WHERE is_correct = 1").fetchone()[0]
@@ -3525,6 +3509,7 @@ def feedback_count():
     return {'correct': correct, 'total': total}
 
 @app.route('/history')
+# returns paginated list of past crack scans from the database
 def history():
     try:
         conn    = get_db()
@@ -3546,6 +3531,7 @@ def history():
 # pipeline exists yet, so cracks are spread onto the four
 # demo-room walls. Swap this for real Meshroom/trimesh
 # coordinates when that step lands.
+# sets or gets the 3D world position of a crack (VR placement)
 def crack_world_position(idx):
     hw = ROOM_WALL_EXTENT - 0.6
     y  = ROOM_Y_MIN + ((idx * 17) % 97) / 97.0 * (ROOM_Y_MAX - ROOM_Y_MIN)
@@ -3560,6 +3546,7 @@ def crack_world_position(idx):
     return {'x': -ROOM_WALL_EXTENT, 'y': round(y, 3), 'z': round(a, 3)}
 
 
+# returns human-readable severity label for a level (SAFE/Minor/Medium/Severe)
 def crack_severity(level):
     return {0: 'safe', 1: 'minor', 2: 'moderate', 3: 'severe'}.get(level, 'unknown')
 
@@ -3571,6 +3558,7 @@ PLACEMENT_STATUSES = ('pending', 'placed')
 INSPECTION_STATUSES = ('new', 'confirmed', 'under_repair', 'repaired')
 
 @app.route('/api/cracks')
+# API endpoint returning all crack records as JSON
 def api_cracks():
     """Crack records for the VR app.
 
@@ -3667,6 +3655,7 @@ def api_cracks():
 
 
 @app.route('/api/cracks/<int:record_id>/position', methods=['POST'])
+# records the 3D position where Unity placed a crack in the VR scene
 def api_set_crack_position(record_id):
     """Record where the operator placed a crack in the VR scene.
 
@@ -3747,6 +3736,7 @@ def api_set_crack_position(record_id):
 
 
 @app.route('/api/cracks/<int:record_id>', methods=['PATCH'])
+# updates fields of an existing crack record
 def api_patch_crack(record_id):
     """Inspection feedback for a placed crack.
 
@@ -3817,6 +3807,7 @@ def api_patch_crack(record_id):
 
 
 @app.route('/delete/<int:record_id>', methods=['POST'])
+# deletes a single crack record by id
 def delete_record():
     try:
         conn = get_db()
@@ -3829,6 +3820,7 @@ def delete_record():
 
 
 @app.route('/delete_selected', methods=['POST'])
+# deletes multiple crack records by id list
 def delete_selected():
     from flask import jsonify
     try:
@@ -3846,6 +3838,7 @@ def delete_selected():
 
 
 @app.route('/delete_all', methods=['POST'])
+# deletes all crack records from the database
 def delete_all():
     from flask import jsonify
     try:
